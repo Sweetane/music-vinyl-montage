@@ -6,6 +6,29 @@
 
 ---
 
+## 效果预览
+
+### 16:9 横屏模式（全屏 MV / 纯黑胶唱片 / 35mm 动态胶卷片头）
+
+| 全屏 MV + 小黑胶 + 右下角双语大字幕 | 纯黑胶唱片 + 30fps 物理缓动滚动歌词 |
+| :---: | :---: |
+| ![全屏 MV 模式效果预览](docs/images/demo_mv_landscape.jpg) | ![横屏纯黑胶模式效果预览](docs/images/demo_vinyl_landscape.jpg) |
+| *4:3 老 MV 自动模糊衬底不拉伸，左下角写实唱机 + 歌名，右下角大号双语同步歌词* | *Technics SL-1200 风格写实唱机 + 极简无横线排版 + 鲜明主次对比滚动歌词* |
+
+<p align="center">
+  <img src="docs/images/demo_filmstrip_intro.jpg" width="760" alt="35mm 动态电影胶卷片头" /><br/>
+  <sub><b>35mm 动态电影胶卷过场</b>：全专辑封面拼成三轨反向飞掠胶卷，支持经典水平平行与多角度交错重叠两种风格</sub>
+</p>
+
+### 9:16 竖屏手机版（小红书 / 抖音 / B 站竖屏原生适配）
+
+<p align="center">
+  <img src="docs/images/demo_vinyl_portrait.jpg" width="320" alt="9:16 竖屏纯黑胶双语滚动歌词" /><br/>
+  <sub><b>9:16 竖屏纯黑胶模式</b>：上方 520px 写实大黑胶居中 + 下半屏超大号（58px/36px）水平居中双语滚动歌词</sub>
+</p>
+
+---
+
 ## 核心特性一览
 
 ### 1. 三种视觉形态，全场景自适应
@@ -62,8 +85,10 @@
 ```text
 music-vinyl-montage/
 ├── SKILL.md                               # Agent 核心技能工作流、首次回复铁律与 6 大确认闸门
-├── README.md                              # 项目详细说明文档
-├── .gitignore                             # 忽略大体积音视频与临时文件（白名单保留 assets/*.png）
+├── README.md                              # 项目详细说明文档（含横竖屏成片预览）
+├── .gitignore                             # 忽略大体积音视频与临时文件（白名单保留 assets/*.png 与 docs/images/*.jpg）
+├── docs/
+│   └── images/                            # README 展示例图（MV、横/竖屏纯黑胶、35mm 动态胶卷）
 ├── assets/                                # 摄影棚级可拆分写实黑胶唱机部件
 │   ├── turntable_platter.png              # 1024x1024 经典频闪圆点铝合金转盘 + 黑胶盘面 + 真金属主轴
 │   ├── tonearm_base.png                   # 独立静止万向轴承底座 + 防滑旋钮 + 刻度配重锤

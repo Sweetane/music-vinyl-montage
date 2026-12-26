@@ -10,6 +10,7 @@ __pycache__/
 *.png
 !assets/*.png
 *.jpg
+!docs/images/*.jpg
 *.ass
 *.lrc
 .DS_Store
