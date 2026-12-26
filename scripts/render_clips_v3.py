@@ -168,8 +168,9 @@ def split_lines_locked(text: str, max_w: int, ref_font: ImageFont.FreeTypeFont) 
 def render_locked_block(orig_lines: list[str], trans_lines: list[str], scale_ratio: float, alpha: float, max_w: int = 940) -> Image.Image:
     if alpha <= 0.01:
         return Image.new("RGBA", (max_w, 10), (0, 0, 0, 0))
-    orig_size = max(18, int(round(38 * scale_ratio)))
-    trans_size = max(14, int(round(24 * scale_ratio)))
+    # 拉大主次字号对比：当前高亮句 44px/28px，非当前句按 0.62x 显著缩小至 ~27px/17px
+    orig_size = max(16, int(round(44 * scale_ratio)))
+    trans_size = max(13, int(round(28 * scale_ratio)))
     f_orig = ImageFont.truetype(FONT_BOLD if scale_ratio >= 0.88 else FONT_REG, orig_size)
     f_trans = ImageFont.truetype(FONT_REG, trans_size)
 
@@ -205,9 +206,9 @@ def render_scrolling_vinyl(song: dict, all_lines: list[dict], clip_start: float,
     total_frames = int(round(clip_dur * FPS))
     TRANS_DUR = 0.45
 
-    # 用高亮态（scale=1.0）预先锁定每句换行，彻底杜绝缩放跳行！
-    ref_orig_font = ImageFont.truetype(FONT_BOLD, 38)
-    ref_trans_font = ImageFont.truetype(FONT_REG, 24)
+    # 用高亮态（scale=1.0，44px/28px）预先锁定每句换行，彻底杜绝缩放跳行！
+    ref_orig_font = ImageFont.truetype(FONT_BOLD, 44)
+    ref_trans_font = ImageFont.truetype(FONT_REG, 28)
     locked_items = []
     for item in all_lines:
         o_lns = split_lines_locked(item["text"], BOX_W - 24, ref_orig_font)
@@ -222,10 +223,10 @@ def render_scrolling_vinyl(song: dict, all_lines: list[dict], clip_start: float,
     # 仅保留片段内 + 前后上下文，若整首无歌词则只出大黑胶
     has_lrc = bool(locked_items)
 
-    # 整体上移 + 紧凑舒适间距，聚焦句与左侧大黑胶视觉中心齐平
-    SLOT_Y = {-2: -24, -1: 38, 0: 152, 1: 292, 2: 400, 3: 495}
-    SLOT_SCALE = {-2: 0.66, -1: 0.74, 0: 1.00, 1: 0.74, 2: 0.68, 3: 0.64}
-    SLOT_ALPHA = {-2: 0.00, -1: 0.44, 0: 1.00, 1: 0.44, 2: 0.16, 3: 0.00}
+    # 整体上移 + 拉大主次字号与透明度对比（聚焦句 1.0x/1.0a，上下句 0.62x/0.38a）
+    SLOT_Y = {-2: -22, -1: 36, 0: 148, 1: 306, 2: 406, 3: 495}
+    SLOT_SCALE = {-2: 0.54, -1: 0.62, 0: 1.00, 1: 0.62, 2: 0.54, 3: 0.50}
+    SLOT_ALPHA = {-2: 0.00, -1: 0.38, 0: 1.00, 1: 0.38, 2: 0.14, 3: 0.00}
 
     def lerp(a, b, p):
         return a + (b - a) * p
