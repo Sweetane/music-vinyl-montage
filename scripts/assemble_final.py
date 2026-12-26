@@ -63,8 +63,11 @@ def xfade_chain(items: list[tuple[Path, str]], out_path: Path, video_trans_dur: 
 
     for i in range(1, len(paths)):
         t_name = pick_transition(kinds[i - 1], kinds[i], offset_idx + i)
-        # 统一使用 0.75s 的轻快音画同步渐变转场（音频淡入淡出短促自然，画面零擦除）
-        d = min(video_trans_dur, durs[i - 1] * 0.30, durs[i] * 0.30)
+        # 关键防重影：swap 换碟过场首尾已保持 0° 压盘平稳态，转场窗口压缩至 0.14s 极短柔接，彻底杜绝两根唱针重叠重影！
+        if kinds[i - 1] == "swap" or kinds[i] == "swap":
+            d = 0.14
+        else:
+            d = min(video_trans_dur, durs[i - 1] * 0.30, durs[i] * 0.30)
         off = max(0.1, cum_dur - d)
         next_v = f"xv{i}" if i < len(paths) - 1 else "vout"
         next_a = f"xa{i}" if i < len(paths) - 1 else "aout"

@@ -148,9 +148,10 @@ def load_song_lines(song: dict, clip_start: float, clip_dur: float, trans_db: di
 
 def split_lines_locked(text: str, max_w: int, ref_font: ImageFont.FreeTypeFont) -> list[str]:
     """
-    核心防跳行算法：
-    统一按放大高亮态（scale=1.0）的字号 ref_font 来计算换行点，
-    并优先尊重显式 `\n` 换行！保证同一句在缩小态和放大态下行数完全一致，绝不缩放跳行！
+    核心防跳行 + 智能均衡断行算法：
+    1. 统一按放大高亮态（scale=1.0）的字号 ref_font 计算换行，保证缩放过程行数 100% 恒定；
+    2. 优先尊重显式 `\n` 主动换行；
+    3. 当单行超过 max_w 时，优先在中/日/英标点或中点附近均衡折行，避免第二行孤零零只剩 1~2 个字！
     """
     if not text:
         return []
@@ -161,7 +162,29 @@ def split_lines_locked(text: str, max_w: int, ref_font: ImageFont.FreeTypeFont) 
         para = para.strip()
         if not para:
             continue
+        bb_full = d.textbbox((0, 0), para, font=ref_font)
+        if bb_full[2] - bb_full[0] <= max_w:
+            result.append(para)
+            continue
+
+        # 超长时优先在靠近中段的标点（，。、！？,!?）处优雅断行，实现视觉均衡
         is_cjk = any("\u3040" <= ch <= "\u9fff" for ch in para)
+        puncts = "，。、！？；,!?;"
+        best_split = None
+        mid = len(para) / 2.0
+        for idx, ch in enumerate(para):
+            if ch in puncts and 2 <= idx <= len(para) - 3:
+                left = para[: idx + 1].strip()
+                right = para[idx + 1 :].strip()
+                lw = d.textbbox((0, 0), left, font=ref_font)[2]
+                rw = d.textbbox((0, 0), right, font=ref_font)[2]
+                if lw <= max_w and rw <= max_w:
+                    if best_split is None or abs(idx - mid) < abs(best_split[0] - mid):
+                        best_split = (idx, left, right)
+        if best_split is not None:
+            result.extend([best_split[1], best_split[2]])
+            continue
+
         tokens = list(para) if is_cjk else para.split(" ")
         sep = "" if is_cjk else " "
         cur = ""
