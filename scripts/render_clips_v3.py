@@ -241,6 +241,8 @@ def render_scrolling_vinyl(
     total_songs: int = 1,
     show_rank: bool | None = None,
     watermark_text: str = "",
+    fps: int = 30,
+    crf: int = 19,
 ):
     rk = song["rank"]
     is_portrait = (aspect == "9:16")
@@ -262,7 +264,7 @@ def render_scrolling_vinyl(
     else:
         BOX_X, BOX_Y, BOX_W, BOX_H = 840, 372, 960, 620
         SLOT_Y = {-2: -22, -1: 36, 0: 148, 1: 306, 2: 406, 3: 495}
-    FPS = 30
+    FPS = fps
     total_frames = int(round(clip_dur * FPS))
     TRANS_DUR = 0.45
 
@@ -298,7 +300,7 @@ def render_scrolling_vinyl(
 
     if not has_lrc:
         filter_complex = (
-            f"[1:v]fps=30,format=rgba[bg];"
+            f"[1:v]fps={fps},format=rgba[bg];"
             f"[2:v]format=rgba,rotate=2*PI*t/16:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
             f"[bg][disc]overlay={disc_x}:{disc_y}:shortest=1[v1];"
             f"[v1][3:v]overlay=0:0:shortest=1,format=yuv420p[vout];"
@@ -307,12 +309,12 @@ def render_scrolling_vinyl(
         cmd = [
             "ffmpeg", "-y", "-v", "error",
             "-ss", f"{clip_start:.2f}", "-t", f"{clip_dur:.2f}", "-i", str(song["mv_file"]),
-            "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", "30", "-i", str(bg_png),
-            "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", "30", "-i", str(vinyl_lg_png),
+            "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(bg_png),
+            "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(vinyl_lg_png),
             "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(shared_arm_lg),
             "-filter_complex", filter_complex,
             "-map", "[vout]", "-map", "[aout]",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", "fast", "-crf", str(crf), "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-shortest", str(out_mp4),
         ]
@@ -320,7 +322,7 @@ def render_scrolling_vinyl(
         return
 
     filter_complex = (
-        f"[1:v]fps=30,format=rgba[bg];"
+        f"[1:v]fps={fps},format=rgba[bg];"
         f"[2:v]format=rgba,rotate=2*PI*t/16:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
         f"[bg][disc]overlay={disc_x}:{disc_y}:shortest=1[v1];"
         f"[v1][3:v]overlay=0:0:shortest=1[v2];"
@@ -330,13 +332,13 @@ def render_scrolling_vinyl(
     cmd = [
         "ffmpeg", "-y", "-v", "error",
         "-ss", f"{clip_start:.2f}", "-t", f"{clip_dur:.2f}", "-i", str(song["mv_file"]),
-        "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", "30", "-i", str(bg_png),
-        "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", "30", "-i", str(vinyl_lg_png),
+        "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(bg_png),
+        "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(vinyl_lg_png),
         "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(shared_arm_lg),
-        "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{BOX_W}x{BOX_H}", "-r", "30", "-i", "pipe:0",
+        "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{BOX_W}x{BOX_H}", "-r", str(fps), "-i", "pipe:0",
         "-filter_complex", filter_complex,
         "-map", "[vout]", "-map", "[aout]",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "fast", "-crf", str(crf), "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
         "-shortest", str(out_mp4),
     ]
@@ -462,6 +464,8 @@ def render_one_song(
     total_songs: int = 1,
     show_rank: bool | None = None,
     watermark_text: str = "",
+    fps: int = 30,
+    crf: int = 19,
 ):
     rk = song["rank"]
     out_clip = CLIPS_DIR / f"clip_{rk:02d}.mp4"
@@ -493,6 +497,7 @@ def render_one_song(
             render_scrolling_vinyl(
                 song, lines, clip_start, clip_dur, shared_arm_lg, out_clip,
                 aspect=aspect, total_songs=total_songs, show_rank=show_rank, watermark_text=watermark_text,
+                fps=fps, crf=crf,
             )
             return rk, True, f"vinyl_scroll({aspect},lrc={len(lines)},{clip_start:.1f}s+{clip_dur:.0f}s)"
         except Exception as e:
@@ -534,7 +539,7 @@ def render_one_song(
     if is_portrait:
         # 9:16 竖屏：同源模糊暗背景铺满 1080x1920 + 上中段居中叠放原比例 MV
         base_chain = (
-            f"[0:v]{pre_crop}fps=30,split=2[vbg][vfg];"
+            f"[0:v]{pre_crop}fps={fps},split=2[vbg][vfg];"
             f"[vbg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=30:6,eq=brightness=-0.22:saturation=0.82[bgblur];"
             f"[vfg]scale=1080:900:force_original_aspect_ratio=decrease[fgfit];"
             f"[bgblur][fgfit]overlay=(W-w)/2:260,format=rgba[bg]"
@@ -542,10 +547,10 @@ def render_one_song(
     else:
         aspect_ratio = (eff_w / eff_h) if (eff_w and eff_h) else 1.777
         if 1.55 <= aspect_ratio <= 2.05:
-            base_chain = f"[0:v]{pre_crop}scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=rgba[bg]"
+            base_chain = f"[0:v]{pre_crop}scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps={fps},format=rgba[bg]"
         else:
             base_chain = (
-                f"[0:v]{pre_crop}fps=30,split=2[vbg][vfg];"
+                f"[0:v]{pre_crop}fps={fps},split=2[vbg][vfg];"
                 f"[vbg]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,boxblur=26:5,eq=brightness=-0.16:saturation=0.85[bgblur];"
                 f"[vfg]scale=1920:1080:force_original_aspect_ratio=decrease[fgfit];"
                 f"[bgblur][fgfit]overlay=(W-w)/2:(H-h)/2,format=rgba[bg]"
@@ -565,11 +570,11 @@ def render_one_song(
         "-ss", f"{clip_start:.2f}", "-t", f"{clip_dur:.2f}", "-i", str(media),
         "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(overlay_png),
         "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(shared_shadow_sm),
-        "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", "30", "-i", str(vinyl_png),
+        "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(vinyl_png),
         "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(shared_arm_sm),
         "-filter_complex", filter_complex,
         "-map", "[vout]", "-map", "[aout]",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "fast", "-crf", str(crf), "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
         "-shortest", str(out_clip),
     ]
@@ -587,6 +592,8 @@ def main():
     parser.add_argument("--tmp-dir", type=str, default="", help="大体积缓存目录（默认优先 E:/antigravity/tmp/<project> 或 <work-dir>/_cache）")
     parser.add_argument("--ranks", type=str, default="", help="指定渲染排名，如 1,3,5；留空渲染全部")
     parser.add_argument("--aspect", type=str, choices=["16:9", "9:16"], default="16:9", help="画幅比例：16:9 横屏 / 9:16 竖屏手机版")
+    parser.add_argument("--fps", type=int, default=30, help="目标帧率（默认 30；高帧素材可设 60，电影感可设 24）")
+    parser.add_argument("--crf", type=int, default=19, help="H.264 画质系数（默认 19；发烧高画质可设 16~17，体积略大）")
     parser.add_argument("--watermark", type=str, default="", help="右上角自定义水印文案（默认空 = 纯净无水印）")
     parser.add_argument("--hide-rank", action="store_true", help="强制隐藏左上角排名角标（单曲时默认自动隐藏）")
     parser.add_argument("--force", action="store_true")
@@ -643,7 +650,7 @@ def main():
         futs = {
             ex.submit(
                 render_one_song, s, wm_specs, trans_db, shared_shadow_sm, shared_arm_sm, shared_arm_lg,
-                args.force, args.aspect, total_songs, show_rank, args.watermark,
+                args.force, args.aspect, total_songs, show_rank, args.watermark, args.fps, args.crf,
             ): s
             for s in targets
         }
