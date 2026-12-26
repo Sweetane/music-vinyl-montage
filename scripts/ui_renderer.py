@@ -17,8 +17,10 @@ FONT_CANDIDATES_REG = [
 
 # AI 绘图（Nano Banana）生成的可拆分写实唱机部件目录（若存在则优先加载，不存在自动回退 4x 程序绘制）
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
+TURNTBL_PLATTER_PNG = ASSETS_DIR / "turntable_platter.png"
 TONEARM_BASE_PNG = ASSETS_DIR / "tonearm_base.png"
 TONEARM_ARM_PNG = ASSETS_DIR / "tonearm_arm.png"
+TURNTBL_META_JSON = ASSETS_DIR / "turntable_meta.json"
 
 # MV 全屏模式左下角小黑胶坐标常量
 SMALL_DISC_SIZE = 196
@@ -141,8 +143,55 @@ def _fit_title_font(draw, text: str, max_width: int, start_size: int = 52, min_s
 # 注：静止的各向异性蝴蝶结高光单独画在前景层上，确保唱片转动时灯光反光真实静止！
 # ==============================================================================
 def make_vinyl_disc(cover_path: str, out_path: Path, size: int = SMALL_DISC_SIZE):
+    """生成高清透明黑胶唱盘 PNG：优先使用 Nano Banana 摄影棚级写实盘面 assets/turntable_platter.png（含经典频闪点与真金属主轴），缺失则回退程序生成"""
     S = size * 2
     cx = cy = S / 2.0
+
+    if TURNTBL_PLATTER_PNG.exists():
+        import json as _json
+        meta = _json.loads(TURNTBL_META_JSON.read_text(encoding="utf-8")) if TURNTBL_META_JSON.exists() else {}
+        label_ratio = float(meta.get("platter_label_radius_ratio", 0.305))
+        spindle_ratio = float(meta.get("platter_spindle_radius_ratio", 0.024))
+
+        platter = Image.open(TURNTBL_PLATTER_PNG).convert("RGBA").resize((S, S), Image.Resampling.LANCZOS)
+        img = platter.copy()
+        draw = ImageDraw.Draw(img)
+
+        # 居中贴入每首歌的高清圆形专辑封面（略微内缩盖住中心哑光纸贴区）
+        cover_r = int(round(S * label_ratio * 0.50 * 2.0))  # 直径占比 = label_ratio * 2? 注意 ratio 是相对半径 S/2
+        cover_r = int(round((S / 2.0) * (label_ratio * 1.12)))
+        cover_d = cover_r * 2
+        if cover_path and Path(cover_path).exists():
+            cov = Image.open(cover_path).convert("RGBA")
+            w, h = cov.size
+            m = int(min(w, h) / 1.06)
+            cov = cov.crop(((w - m) // 2, (h - m) // 2, (w + m) // 2, (h + m) // 2))
+            cov = cov.resize((cover_d, cover_d), Image.Resampling.LANCZOS)
+        else:
+            cov = Image.new("RGBA", (cover_d, cover_d), (46, 50, 62, 255))
+
+        cmask = Image.new("L", (cover_d, cover_d), 0)
+        ImageDraw.Draw(cmask).ellipse((0, 0, cover_d, cover_d), fill=255)
+        img.paste(cov, (int(cx) - cover_r, int(cy) - cover_r), cmask)
+
+        # 纸贴压痕细边
+        draw.ellipse((cx - cover_r, cy - cover_r, cx + cover_r, cy + cover_r), outline=(10, 10, 14, 210), width=3)
+        draw.ellipse((cx - cover_r + 3, cy - cover_r + 3, cx + cover_r - 3, cy + cover_r - 3), outline=(255, 255, 255, 110), width=2)
+
+        # 从原图正中心无损抠出超写实金属镜面主轴（Spindle）叠回封面正中央！
+        sp_r = max(10, int(round((S / 2.0) * (spindle_ratio * 2.2))))
+        sp_d = sp_r * 2
+        sp_crop = platter.crop((int(cx) - sp_r, int(cy) - sp_r, int(cx) + sp_r, int(cy) + sp_r))
+        sp_mask = Image.new("L", (sp_d, sp_d), 0)
+        ImageDraw.Draw(sp_mask).ellipse((0, 0, sp_d, sp_d), fill=255)
+        # 主轴周围轻微凹槽暗环
+        draw.ellipse((cx - sp_r - 2, cy - sp_r - 2, cx + sp_r + 2, cy + sp_r + 2), outline=(0, 0, 0, 155), width=3)
+        img.paste(sp_crop, (int(cx) - sp_r, int(cy) - sp_r), sp_mask)
+
+        img = img.resize((size, size), Image.Resampling.LANCZOS)
+        img.save(out_path, "PNG")
+        return
+
     R = S * 0.468
     inner_r = R * 0.575  # 纸贴外半径（真实黑胶比例）
     lead_out_r = R * 0.625  # 尾音光滑区
@@ -315,25 +364,68 @@ def render_tonearm_layer(
         sheen = _make_static_vinyl_sheen(disc_size)
         canvas.alpha_composite(sheen, dest=(disc_cx - disc_size // 2, disc_cy - disc_size // 2))
 
-    # 1.5 优先使用 Nano Banana 生成的可拆分透明写实部件（底座静止 + 唱臂独立绕支点旋转）
+    # 1.5 优先使用 Nano Banana 生成的可拆分摄影棚级写实部件（唱臂独立绕精确万向轴承支点旋转 + 底座稳稳压在支点上方）
     if TONEARM_BASE_PNG.exists() and TONEARM_ARM_PNG.exists():
+        import json as _json
+        meta = _json.loads(TURNTBL_META_JSON.read_text(encoding="utf-8")) if TURNTBL_META_JSON.exists() else {}
+        arm_mx, arm_my = meta.get("arm_mount_ratio", [0.6913, 0.045])
+        base_px, base_py = meta.get("base_pivot_ratio", [0.4988, 0.6745])
+
         sc = disc_size / 500.0
         R = disc_size * 0.468
-        px = int(round(disc_cx + R + 36.0 * sc))
-        py = int(round(disc_cy - R + 24.0 * sc))
+        # 万向轴承在唱盘右上角的精确支点位置
+        px = disc_cx + R + 42.0 * sc
+        py = disc_cy - R + 32.0 * sc
+
         base_img = Image.open(TONEARM_BASE_PNG).convert("RGBA")
         arm_img = Image.open(TONEARM_ARM_PNG).convert("RGBA")
-        bw = max(24, int(round(130 * sc)))
-        bh = max(24, int(round(base_img.height * (bw / max(1, base_img.width)))))
-        base_r = base_img.resize((bw, bh), Image.Resampling.LANCZOS)
-        # 底座以中心对齐支点
-        canvas.alpha_composite(base_r, dest=(max(0, px - bw // 2), max(0, py - bh // 2)))
-        # 唱臂按比例缩放后绕顶部支点旋转
-        ah = max(60, int(round(410 * sc)))
-        aw = max(24, int(round(arm_img.width * (ah / max(1, arm_img.height)))))
-        arm_r = arm_img.resize((aw, ah), Image.Resampling.LANCZOS)
-        arm_rot = arm_r.rotate(-angle_deg, resample=Image.Resampling.BICUBIC, expand=True)
-        canvas.alpha_composite(arm_rot, dest=(max(0, px - arm_rot.width // 2), max(0, py - int(30 * sc))))
+
+        # 按大黑胶标准尺寸缩放（大黑胶 500px 时：唱臂高 ~435px，底座宽 ~142px，严格真实 Technics SL-1200 比例）
+        arm_h = max(70, int(round(438 * sc)))
+        arm_w = max(20, int(round(arm_img.width * (arm_h / max(1, arm_img.height)))))
+        arm_r = arm_img.resize((arm_w, arm_h), Image.Resampling.LANCZOS)
+
+        base_w = max(32, int(round(142 * sc)))
+        base_h = max(40, int(round(base_img.height * (base_w / max(1, base_img.width)))))
+        base_r = base_img.resize((base_w, base_h), Image.Resampling.LANCZOS)
+
+        # 将唱臂放到一块以安装轴心为绝对中心的临时画布上旋转（保证旋转时安装点 0 像素漂移！）
+        mx_px = int(round(arm_w * arm_mx))
+        my_px = int(round(arm_h * arm_my))
+        pad_r = max(arm_w, arm_h) + 20
+        piv_canvas = Image.new("RGBA", (pad_r * 2, pad_r * 2), (0, 0, 0, 0))
+        piv_canvas.alpha_composite(arm_r, dest=(pad_r - mx_px, pad_r - my_px))
+        # angle_deg=0 时默认校准 +14° 让金铜唱针稳稳扎进黑胶真实音轨区；angle_deg=-26 时向外完全抬离盘面
+        play_calib_deg = 14.0
+        arm_rot = piv_canvas.rotate(-(angle_deg + play_calib_deg), resample=Image.Resampling.BICUBIC, expand=False)
+
+        # 为唱臂添加柔和立体悬空投影
+        arm_alpha = arm_rot.getchannel("A")
+        arm_sh = Image.new("RGBA", arm_rot.size, (0, 0, 0, 0))
+        arm_sh.paste((0, 0, 0, 125), mask=arm_alpha)
+        arm_sh = arm_sh.filter(ImageFilter.GaussianBlur(radius=max(2, int(round(7 * sc)))))
+
+        # 精确贴合到全局画布（以 (px, py) 对齐 piv_canvas 中心 (pad_r, pad_r)）
+        def paste_clamped(dst: Image.Image, src: Image.Image, dx: int, dy: int):
+            sx0 = max(0, -dx)
+            sy0 = max(0, -dy)
+            sx1 = min(src.width, dst.width - dx)
+            sy1 = min(src.height, dst.height - dy)
+            if sx1 > sx0 and sy1 > sy0:
+                dst.alpha_composite(src.crop((sx0, sy0, sx1, sy1)), dest=(max(0, dx), max(0, dy)))
+
+        paste_clamped(canvas, arm_sh, int(round(px - pad_r + 10 * sc)), int(round(py - pad_r + 14 * sc)))
+        paste_clamped(canvas, arm_rot, int(round(px - pad_r)), int(round(py - pad_r)))
+
+        # 底座柔投影 + 底座本体精准压在万向轴承中心 (px, py) 上方（让唱臂仿佛从轴承真实穿出！）
+        b_alpha = base_r.getchannel("A")
+        b_sh = Image.new("RGBA", base_r.size, (0, 0, 0, 0))
+        b_sh.paste((0, 0, 0, 145), mask=b_alpha)
+        b_sh = b_sh.filter(ImageFilter.GaussianBlur(radius=max(2, int(round(8 * sc)))))
+        bx = int(round(px - base_w * base_px))
+        by = int(round(py - base_h * base_py))
+        paste_clamped(canvas, b_sh, bx + int(round(6 * sc)), by + int(round(10 * sc)))
+        paste_clamped(canvas, base_r, bx, by)
         return canvas
 
     # 2. 按唱盘尺寸比例计算精密几何参数
@@ -724,12 +816,13 @@ def make_vinyl_showcase_bg(
     sh = sh.filter(ImageFilter.GaussianBlur(radius=30))
     bg = Image.alpha_composite(bg, sh)
 
-    # 铝合金转盘边缘托环（比黑胶大 5px，像真实黑胶唱机的铝合金 Platter！）
-    pl = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    pld = ImageDraw.Draw(pl)
-    pr = r + 6
-    pld.ellipse((cx - pr, cy - pr, cx + pr, cy + pr), fill=(32, 35, 42, 220), outline=(175, 182, 198, 165), width=3)
-    bg = Image.alpha_composite(bg, pl)
+    # 仅在没有写实频闪盘面资产时绘制程序铝合金托盘边缘
+    if not TURNTBL_PLATTER_PNG.exists():
+        pl = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        pld = ImageDraw.Draw(pl)
+        pr = r + 6
+        pld.ellipse((cx - pr, cy - pr, cx + pr, cy + pr), fill=(32, 35, 42, 220), outline=(175, 182, 198, 165), width=3)
+        bg = Image.alpha_composite(bg, pl)
 
     # 右侧歌名/歌手/极细分隔线
     rx = 840

@@ -1,0 +1,24 @@
+{
+  "arm_size": [
+    290,
+    1200
+  ],
+  "arm_mount_ratio": [
+    0.6913,
+    0.045
+  ],
+  "base_size": [
+    840,
+    1186
+  ],
+  "base_pivot_ratio": [
+    0.4988,
+    0.6745
+  ],
+  "platter_size": [
+    1024,
+    1024
+  ],
+  "platter_label_radius_ratio": 0.305,
+  "platter_spindle_radius_ratio": 0.022
+}
