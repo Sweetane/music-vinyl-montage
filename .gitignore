@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.mp4
+*.mkv
+*.webm
+*.m4a
+*.flac
+*.mp3
+*.wav
+*.png
+*.jpg
+*.ass
+*.lrc
+.DS_Store
+Thumbs.db
