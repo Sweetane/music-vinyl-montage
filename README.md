@@ -10,10 +10,20 @@
 
 ### 16:9 横屏模式（全屏 MV / 纯黑胶唱片 / 35mm 动态胶卷片头）
 
-| 全屏 MV + 小黑胶 + 右下角双语大字幕 | 纯黑胶唱片 + 30fps 物理缓动滚动歌词 |
-| :---: | :---: |
-| <img src="./docs/images/demo_mv_landscape.jpg" width="460" alt="全屏 MV 模式效果预览" /> | <img src="./docs/images/demo_vinyl_landscape.jpg" width="460" alt="横屏纯黑胶模式效果预览" /> |
-| *4:3 老 MV 自动模糊衬底不拉伸，左下角写实唱机 + 歌名，右下角大号双语同步歌词* | *Technics SL-1200 风格写实唱机 + 极简无横线排版 + 鲜明主次对比滚动歌词* |
+<table>
+  <tr>
+    <th width="50%" align="center">全屏 MV + 小黑胶 + 右下角双语大字幕</th>
+    <th width="50%" align="center">纯黑胶唱片 + 30fps 物理缓动滚动歌词</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="./docs/images/demo_mv_landscape.jpg" width="100%" alt="全屏 MV 模式效果预览" /></td>
+    <td width="50%" align="center"><img src="./docs/images/demo_vinyl_landscape.jpg" width="100%" alt="横屏纯黑胶模式效果预览" /></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><sub>4:3 老 MV 自动模糊衬底不拉伸，左下角写实唱机 + 歌名，右下角大号双语同步歌词</sub></td>
+    <td width="50%" align="center"><sub>Technics SL-1200 风格写实唱机 + 极简无横线排版 + 鲜明主次对比滚动歌词</sub></td>
+  </tr>
+</table>
 
 <p align="center">
   <img src="./docs/images/demo_filmstrip_intro.jpg" width="760" alt="35mm 动态电影胶卷片头" /><br/>
