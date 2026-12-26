@@ -1,25 +1,30 @@
-# Annual MV Montage Skill
+# Music Vinyl Montage Skill
 
-将你的年度音乐榜单（QQ 音乐 / 网易云 / Spotify 等 TOP 10 ~ TOP 50）端到端打造成**电影级 1080p 倒序纪念 MV 混剪大电影**的 AI Agent Skill。
+通用的**音乐推歌、歌单盘点与 MV / 黑胶唱片双模式混剪** AI Agent Skill。无论是单曲安利、主题歌单、歌手精选，还是 TOP N 排行榜/年度歌单大电影，都能一键套用本技能的拟物黑胶美学与工程流水线。
 
-## 核心亮点
+## 双模式视觉体系
 
-- **发烧级拟物黑胶唱机（4× 超采样）**：Technics 风格三次贝塞尔 S 形镀铬金属唱臂、多层万向轴承底座、配重锤、防滑旋钮、斜切阳极氧化铝唱头壳（带微缩螺丝、金铜唱头芯与指抬柄）、铝合金转盘托环、物理微沟槽与**静止不随唱片乱转的各向异性蝴蝶结高光**。
-- **双模式自适应界面**：
-  - **全屏 MV / Live 模式**：左上角极简 `NO.XX/50` + 左下角小黑胶与放大歌名 + 右下角同高度右对齐大号双语歌词（长歌名自动缩 `(feat. ...)` 副标防重叠）。
-  - **纯黑胶展示模式**：模糊专辑封面氛围背景 + 左侧 500px 大黑胶唱机 + 右侧 30fps `ease_out_cubic` 物理缓动五级景深滚动双语歌词（高亮态锁定换行防跳行 + 前后两句完整上下文零空屏）。
-- **Whisper 语音级精准歌词对轴**：用 `faster-whisper` 直接对真实截取片段音频识别词级时间戳，并与官方 LRC 交叉校验，彻底解决 Live/MV 偏移。
-- **电影感转场与 35mm 动态胶卷**：
-  - 50 张专辑封面三轨反向飞掠的 35mm 电影齿孔胶卷片头、里程碑章节卡与片尾；
-  - 禁用生硬擦除与旋转渐变，采用水波纹散开、短暂黑场、短暂白场、柔和溶叠与羽化推进；
-  - 连续纯黑胶之间自动织入 **2.4 秒【抬针 → 停转飞出 → 新碟飞入 → 落针启转】** 专属换碟动画。
+1. **有 MV 模式（全屏 MV / Live）**：
+   - 全屏自适应画面（非 16:9 自动同源模糊铺底不拉伸，平台角落水印优先无损偶数 `crop`）；
+   - 左下角 4× 超采样发烧级拟物小黑胶唱机 + 放大歌名/歌手（`(feat. ...)` 副标自动缩字号防重叠）；
+   - 右下角同水平高度右对齐大号中外双语同步歌词（全语言统一微软雅黑粗体）。
+2. **无 MV 模式（纯黑胶唱片展示）**：
+   - 高清专辑封面高斯模糊氛围底图 + 左侧 500px 发烧级大黑胶唱机（S 形镀铬金属唱臂、万向轴承底座、配重锤、斜切铝唱头壳与指抬柄、**静止各向异性蝴蝶结高光**）；
+   - 右侧 30fps `ease_out_cubic` 物理缓动五级景深滚动双语歌词（高亮态锁定换行防跳行 + 前后两句上下文零空屏 + 末尾残句不遗漏）。
+
+## 核心特性
+
+- **Whisper 语音级精准歌词对轴**：直接对真实截取片段音频做词级时间戳对齐，彻底告别 Live/MV 轴偏。
+- **电影感转场 & 抬针换碟动画**：水波纹散开、短暂黑场、短暂白场、柔和溶叠、羽化推进 + 连续纯黑胶 2.4 秒【抬针 → 停转飞出 → 新碟飞入 → 落针启转】过场。
+- **35mm 动态胶卷过场**：可选将歌单专辑封面拼成三轨反向飞掠的 35mm 齿孔胶卷片头、章节卡与片尾。
+- **沉淀 15 条实战避坑与权衡铁律**：详见 `references/pitfalls-and-tradeoffs.md`。
 
 ## 目录结构
 
 ```text
-annual-mv-montage/
-├── SKILL.md                               # Agent 技能核心工作流规范
-├── README.md                              # 项目介绍
+music-vinyl-montage/
+├── SKILL.md                               # 通用推歌与混剪技能规范
+├── README.md                              # 项目说明
 ├── references/
 │   ├── pitfalls-and-tradeoffs.md          # 15 条实战踩坑与审美权衡铁律
 │   └── ui-and-transitions-spec.md         # 拟物唱机、双模式 UI 与转场规范
@@ -29,14 +34,5 @@ annual-mv-montage/
     ├── render_filmstrip_cards.py          # 35mm 动态电影胶卷片头/章节卡/片尾
     ├── align_lyrics_whisper.py            # faster-whisper 语音级歌词对轴
     ├── render_clips_v3.py                 # 双模式单曲渲染 + 30fps 滚动歌词引擎
-    └── assemble_final.py                  # 倒序树状合片与电影感转场合成
+    └── assemble_final.py                  # 倒序/正序树状合片与电影感转场合成
 ```
-
-## 依赖环境
-
-- Python 3.10+：`yt-dlp`、`pillow`、`numpy`、`requests`、`mutagen`、`syncedlyrics`、`faster-whisper`、`rapidfuzz`
-- 系统工具：`ffmpeg` / `ffprobe`、Node.js（`yt-dlp` YouTube JS runtime）
-
-## 安装到 Antigravity / Claude Code
-
-将本目录克隆至本地全局 Skills 目录（例如 `~/.gemini/config/skills/annual-mv-montage`），对话中提出“把我的年度歌单做成 MV 混剪”即可自动触发本技能。
