@@ -605,22 +605,54 @@ def render_one_song(
                 f"[bgblur][fgfit]overlay=(W-w)/2:(H-h)/2,format=rgba[bg]"
             )
 
-    filter_complex = (
-        f"{base_chain};"
-        f"[bg][1:v]overlay=0:0[v1];"
-        f"[v1][2:v]overlay=0:0[v2];"
-        f"[3:v]format=rgba,rotate=2*PI*t/14:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
-        f"[v2][disc]overlay={disc_x}:{disc_y}:shortest=1[v3];"
-        f"[v3][4:v]overlay=0:0:shortest=1,format=yuv420p{sub_filter}[vout];"
-        f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo[aout]"
-    )
+    # MV 模式左下角小黑胶同样接入真实物理音轨进度追踪旋转（横屏/竖屏通吃，零额外 Token！）
+    w_mv = PORTRAIT_W if is_portrait else 1920
+    h_mv = PORTRAIT_H if is_portrait else 1080
+    disc_cx_sm = disc_x + disc_sz // 2
+    disc_cy_sm = disc_y + disc_sz // 2
+    arm_piv_sm = UI_DIR / f"arm_piv_sm_{'p' if is_portrait else 'l'}.png"
+    base_lyr_sm = UI_DIR / f"base_lyr_sm_{'p' if is_portrait else 'l'}.png"
+    track_sm = make_tonearm_tracking_parts(w_mv, h_mv, disc_cx_sm, disc_cy_sm, disc_sz, arm_piv_sm, base_lyr_sm)
+
+    if track_sm is not None:
+        sm_ox, sm_oy, sm_box = track_sm
+        a0_deg, a1_deg = calc_tracking_angles_deg(clip_start, clip_dur, dur)
+        a0_rad = a0_deg * 3.1415926535 / 180.0
+        rate_rad = ((a1_deg - a0_deg) * 3.1415926535 / 180.0) / max(0.1, clip_dur)
+        filter_complex = (
+            f"{base_chain};"
+            f"[bg][1:v]overlay=0:0[v1];"
+            f"[v1][2:v]overlay=0:0[v2];"
+            f"[3:v]format=rgba,rotate=2*PI*t/14:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
+            f"[v2][disc]overlay={disc_x}:{disc_y}:shortest=1[v3];"
+            f"[4:v]format=rgba,rotate={a0_rad:.6f}+{rate_rad:.6f}*t:c=none:ow={sm_box}:oh={sm_box}[armrot];"
+            f"[v3][armrot]overlay={sm_ox}:{sm_oy}:shortest=1[v4];"
+            f"[v4][5:v]overlay=0:0:shortest=1,format=yuv420p{sub_filter}[vout];"
+            f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo[aout]"
+        )
+        arm_sm_inputs = [
+            "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(arm_piv_sm),
+            "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(base_lyr_sm),
+        ]
+    else:
+        filter_complex = (
+            f"{base_chain};"
+            f"[bg][1:v]overlay=0:0[v1];"
+            f"[v1][2:v]overlay=0:0[v2];"
+            f"[3:v]format=rgba,rotate=2*PI*t/14:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
+            f"[v2][disc]overlay={disc_x}:{disc_y}:shortest=1[v3];"
+            f"[v3][4:v]overlay=0:0:shortest=1,format=yuv420p{sub_filter}[vout];"
+            f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo[aout]"
+        )
+        arm_sm_inputs = ["-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(shared_arm_sm)]
+
     cmd = [
         "ffmpeg", "-y", "-v", "error",
         "-ss", f"{clip_start:.2f}", "-t", f"{clip_dur:.2f}", "-i", str(media),
         "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(overlay_png),
         "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(shared_shadow_sm),
         "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(vinyl_png),
-        "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(shared_arm_sm),
+        *arm_sm_inputs,
         "-filter_complex", filter_complex,
         "-map", "[vout]", "-map", "[aout]",
         "-c:v", "libx264", "-preset", "fast", "-crf", str(crf), "-pix_fmt", "yuv420p",
