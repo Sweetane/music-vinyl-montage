@@ -243,6 +243,7 @@ def render_scrolling_vinyl(
     watermark_text: str = "",
     fps: int = 30,
     crf: int = 19,
+    hybrid_mv: bool = False,
 ):
     rk = song["rank"]
     is_portrait = (aspect == "9:16")
@@ -298,9 +299,22 @@ def render_scrolling_vinyl(
             first_in_idx = i
             break
 
+    W_OUT = PORTRAIT_W if is_portrait else 1920
+    H_OUT = PORTRAIT_H if is_portrait else 1080
+    if hybrid_mv:
+        # 模式 C（动态 MV 氛围黑胶）：底层用强高斯模糊+暗化的原 MV/Live 流动光影，叠加半透明纯黑胶排版层
+        bg_chain = (
+            f"[0:v]scale={W_OUT}:{H_OUT}:force_original_aspect_ratio=increase,crop={W_OUT}:{H_OUT},"
+            f"fps={fps},boxblur=36:6,eq=brightness=-0.26:saturation=0.78,format=rgba[mvbg];"
+            f"[1:v]fps={fps},format=rgba,colorchannelmixer=aa=0.45[uibg];"
+            f"[mvbg][uibg]overlay=0:0[bg]"
+        )
+    else:
+        bg_chain = f"[1:v]fps={fps},format=rgba[bg]"
+
     if not has_lrc:
         filter_complex = (
-            f"[1:v]fps={fps},format=rgba[bg];"
+            f"{bg_chain};"
             f"[2:v]format=rgba,rotate=2*PI*t/16:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
             f"[bg][disc]overlay={disc_x}:{disc_y}:shortest=1[v1];"
             f"[v1][3:v]overlay=0:0:shortest=1,format=yuv420p[vout];"
@@ -322,7 +336,7 @@ def render_scrolling_vinyl(
         return
 
     filter_complex = (
-        f"[1:v]fps={fps},format=rgba[bg];"
+        f"{bg_chain};"
         f"[2:v]format=rgba,rotate=2*PI*t/16:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
         f"[bg][disc]overlay={disc_x}:{disc_y}:shortest=1[v1];"
         f"[v1][3:v]overlay=0:0:shortest=1[v2];"
@@ -481,7 +495,7 @@ def render_one_song(
         return rk, False, f"bad_duration:{dur}"
 
     mode = song.get("render_mode") or ("mv" if has_video else "vinyl")
-    if mode == "mv" and not has_video:
+    if mode in ("mv", "hybrid_vinyl") and not has_video:
         mode = "vinyl"
 
     clip_start = float(song.get("clip_start") or 0.0)
@@ -492,14 +506,14 @@ def render_one_song(
     show_lyrics = bool(song.get("show_lyrics", False))
     lines = load_song_lines(song, clip_start, clip_dur, trans_db) if show_lyrics else []
 
-    if mode == "vinyl":
+    if mode in ("vinyl", "hybrid_vinyl"):
         try:
             render_scrolling_vinyl(
                 song, lines, clip_start, clip_dur, shared_arm_lg, out_clip,
                 aspect=aspect, total_songs=total_songs, show_rank=show_rank, watermark_text=watermark_text,
-                fps=fps, crf=crf,
+                fps=fps, crf=crf, hybrid_mv=(mode == "hybrid_vinyl"),
             )
-            return rk, True, f"vinyl_scroll({aspect},lrc={len(lines)},{clip_start:.1f}s+{clip_dur:.0f}s)"
+            return rk, True, f"{mode}({aspect},lrc={len(lines)},{clip_start:.1f}s+{clip_dur:.0f}s)"
         except Exception as e:
             return rk, False, str(e)[:140]
 

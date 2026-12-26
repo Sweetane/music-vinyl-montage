@@ -15,6 +15,11 @@ FONT_CANDIDATES_REG = [
     r"C:\Windows\Fonts\simsun.ttc",
 ]
 
+# AI 绘图（Nano Banana）生成的可拆分写实唱机部件目录（若存在则优先加载，不存在自动回退 4x 程序绘制）
+ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
+TONEARM_BASE_PNG = ASSETS_DIR / "tonearm_base.png"
+TONEARM_ARM_PNG = ASSETS_DIR / "tonearm_arm.png"
+
 # MV 全屏模式左下角小黑胶坐标常量
 SMALL_DISC_SIZE = 196
 SMALL_DISC_X = 100
@@ -298,7 +303,9 @@ def render_tonearm_layer(
     include_sheen: bool = True,
 ) -> Image.Image:
     """
-    绘制发烧级 Technics 风格黑胶唱臂前景层（4x 局部超采样）+ 可选静止黑胶蝴蝶结高光层。
+    绘制发烧级 Technics 风格黑胶唱臂前景层 + 可选静止黑胶蝴蝶结高光层。
+    - 优先加载 `assets/tonearm_base.png`（静止万向轴承底座+配重锤）与 `assets/tonearm_arm.png`（独立可绕支点旋转的 Nano Banana 写实 S 形唱臂与唱头）；
+    - 若 `assets/` 中尚未生成 AI 写实透明部件，则自动无缝回退 4x 超采样程序绘制。
     angle_deg = 0.0：唱头稳稳压在黑胶音轨上；angle_deg = -26.0：唱臂优雅抬起归位。
     """
     canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -307,6 +314,27 @@ def render_tonearm_layer(
     if include_sheen:
         sheen = _make_static_vinyl_sheen(disc_size)
         canvas.alpha_composite(sheen, dest=(disc_cx - disc_size // 2, disc_cy - disc_size // 2))
+
+    # 1.5 优先使用 Nano Banana 生成的可拆分透明写实部件（底座静止 + 唱臂独立绕支点旋转）
+    if TONEARM_BASE_PNG.exists() and TONEARM_ARM_PNG.exists():
+        sc = disc_size / 500.0
+        R = disc_size * 0.468
+        px = int(round(disc_cx + R + 36.0 * sc))
+        py = int(round(disc_cy - R + 24.0 * sc))
+        base_img = Image.open(TONEARM_BASE_PNG).convert("RGBA")
+        arm_img = Image.open(TONEARM_ARM_PNG).convert("RGBA")
+        bw = max(24, int(round(130 * sc)))
+        bh = max(24, int(round(base_img.height * (bw / max(1, base_img.width)))))
+        base_r = base_img.resize((bw, bh), Image.Resampling.LANCZOS)
+        # 底座以中心对齐支点
+        canvas.alpha_composite(base_r, dest=(max(0, px - bw // 2), max(0, py - bh // 2)))
+        # 唱臂按比例缩放后绕顶部支点旋转
+        ah = max(60, int(round(410 * sc)))
+        aw = max(24, int(round(arm_img.width * (ah / max(1, arm_img.height)))))
+        arm_r = arm_img.resize((aw, ah), Image.Resampling.LANCZOS)
+        arm_rot = arm_r.rotate(-angle_deg, resample=Image.Resampling.BICUBIC, expand=True)
+        canvas.alpha_composite(arm_rot, dest=(max(0, px - arm_rot.width // 2), max(0, py - int(30 * sc))))
+        return canvas
 
     # 2. 按唱盘尺寸比例计算精密几何参数
     sc = disc_size / 500.0  # 大黑胶=1.0，小黑胶≈0.392
@@ -526,6 +554,36 @@ def make_vinyl_arm_large(out_path: Path, width: int = 1920, height: int = 1080):
     img.save(out_path, "PNG")
 
 
+def _format_artist_album(draw, artist: str, album: str, f_artist, f_album, max_w: int) -> tuple[str, str]:
+    """
+    组合歌手名与可选专辑名（歌手名 · 专辑名），严格防超宽撞到右侧歌词：
+    1. 完整放得下：保留 `歌手名` + `  ·  专辑名`；
+    2. 超宽但截断后仍有足够信息：将专辑名优雅截断为 `...`；
+    3. 空间极其紧张（歌手名本身已接近上限）：自动隐藏专辑名仅保歌手名。
+    """
+    artist = (artist or "").strip()
+    album = (album or "").strip()
+    if not album:
+        return artist, ""
+    aw = draw.textbbox((0, 0), artist, font=f_artist)[2]
+    sep = "  ·  "
+    full_alb = sep + album
+    alw = draw.textbbox((0, 0), full_alb, font=f_album)[2]
+    if aw + alw <= max_w:
+        return artist, full_alb
+    # 尝试优雅截断专辑名
+    avail = max_w - aw
+    if avail < 120:
+        return artist, ""
+    cur = album
+    while len(cur) > 3:
+        cur = cur[:-1].rstrip()
+        cand = sep + cur + "…"
+        if draw.textbbox((0, 0), cand, font=f_album)[2] <= avail:
+            return artist, cand
+    return artist, ""
+
+
 def make_song_overlay(
     song: dict,
     out_path: Path,
@@ -603,10 +661,19 @@ def make_song_overlay(
         )
 
     y_artist = y_title + tsize + 14
+    album = str(song.get("album") or "").strip()
+    f_album = load_font(20 if (song.get("show_lyrics") and is_long_title) else 22, bold=False)
+    art_txt, alb_txt = _format_artist_album(draw, artist, album, f_artist, f_album, max_text_w)
     _draw_text_soft_shadow(
-        img, (text_x, y_artist), artist, font=f_artist,
+        img, (text_x, y_artist), art_txt, font=f_artist,
         fill=(220, 226, 236, 240), shadow_alpha=155, shadow_offset=(0, 2), shadow_blur=6
     )
+    if alb_txt:
+        aw = draw.textbbox((0, 0), art_txt, font=f_artist)[2]
+        _draw_text_soft_shadow(
+            img, (text_x + aw, y_artist + 3), alb_txt, font=f_album,
+            fill=(182, 192, 208, 205), shadow_alpha=135, shadow_offset=(0, 2), shadow_blur=5
+        )
 
     img.save(out_path, "PNG")
 
@@ -679,10 +746,19 @@ def make_vinyl_showcase_bg(
         fill=(255, 255, 255, 255), shadow_alpha=170, shadow_offset=(0, 3), shadow_blur=8
     )
     y_artist = y_title + tsize + 16
+    album = str(song.get("album") or "").strip()
+    f_album = load_font(24, bold=False)
+    art_txt, alb_txt = _format_artist_album(draw, artist, album, f_artist, f_album, max_right_w)
     _draw_text_soft_shadow(
-        bg, (rx, y_artist), artist, font=f_artist,
+        bg, (rx, y_artist), art_txt, font=f_artist,
         fill=(220, 226, 236, 240), shadow_alpha=150, shadow_offset=(0, 2), shadow_blur=6
     )
+    if alb_txt:
+        aw = draw.textbbox((0, 0), art_txt, font=f_artist)[2]
+        _draw_text_soft_shadow(
+            bg, (rx + aw, y_artist + 5), alb_txt, font=f_album,
+            fill=(182, 192, 208, 205), shadow_alpha=130, shadow_offset=(0, 2), shadow_blur=5
+        )
     y_line = y_artist + 54
     ImageDraw.Draw(bg).line([(rx, y_line), (1780, y_line)], fill=(255, 255, 255, 62), width=1)
 
