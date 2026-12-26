@@ -103,8 +103,9 @@ description: 通用音乐推歌、歌单盘点与 MV/黑胶唱片双模式混剪
 ### 5. 发烧级拟物黑胶唱机与双模式 UI 渲染
 详见 [references/ui-and-transitions-spec.md](references/ui-and-transitions-spec.md) 与 [references/pitfalls-and-tradeoffs.md](references/pitfalls-and-tradeoffs.md)：
 - **发烧级拟物黑胶唱机（AI 可拆分写实 PNG 部件优先，`assets/` + `scripts/ui_renderer.py`）**：
-  - **严禁简笔画绘图**：优先使用 Nano Banana 生成的**摄影棚级可拆分透明 PNG 部件**（`assets/tonearm_base.png` 静止万向轴承底座与配重锤 + `assets/tonearm_arm.png` 独立可绕支点旋转的镀铬 S 形唱臂管与斜切金属唱头壳），做抬针/落针动画时底座不动、仅旋转独立唱臂部件，动画丝滑且写实度拉满！（仅当 `assets/` 部件缺失时才回退程序绘制）。
-  - **物理真实静止反光**：盘面微沟槽与曲目间隔暗环随唱片旋转，**各向异性蝴蝶结高光层叠在静止前景层上**，确保唱片在转、灯光反光纹丝不动。
+  - **严禁简笔画绘图**：优先使用 Nano Banana 生成的**摄影棚级可拆分透明 PNG 部件**（`assets/turntable_platter.png` 频闪点写实盘面 + `assets/tonearm_base.png` 静止万向轴承底座与配重锤 + `assets/tonearm_arm.png` 独立可绕支点旋转的镀铬 S 形唱臂管与斜切金属唱头壳）。
+  - **真实物理音轨进度追踪（零额外 Token 消耗）**：由 FFmpeg 原生 `rotate` 表达式根据片段在整首歌中的真实进度 `[clip_start/song_dur, (clip_start+clip_dur)/song_dur]`，让唱臂从最外圈音轨（`+11°`）向内圈尾音区（`+26°`）以真实角速度缓慢平滑扫盘，纯数学本地渲染、完全不消耗额外 Token！
+  - **纯黑胶右侧极简无横线**：歌名、歌手名/专辑名下方**不加横贯长直线**，留出更干净高级的呼吸感。
 - **模式 A（全屏 MV 模式）**：
   - 左下角放 196px 小黑胶 + 可拆分写实唱臂 + 放大歌名 + 下方 `歌手名 · 专辑名`（可选显示专辑名，颜色比歌手名更柔和形成三级层次；**超长保护**：测算宽度防撞右侧歌词，过长自动缩字号、优雅省略号截断或隐藏专辑名）；右下角同水平高度放右对齐大号双语歌词（右边距 `115px`，全语言统一微软雅黑粗体，常规原语 `62px`/译文 `40px`）。
   - **歌名大小与歌词防重叠权衡**：自动将 `(feat. ...)` 等括号副标缩小为轻银灰小字；对超长歌名专门收窄歌名宽度并将该首歌词微调至 `56px / 36px`，彻底杜绝重叠。

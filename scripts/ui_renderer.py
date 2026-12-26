@@ -606,6 +606,90 @@ def render_tonearm_layer(
     return canvas
 
 
+def calc_tracking_angles_deg(clip_start: float, clip_dur: float, song_dur: float) -> tuple[float, float]:
+    """
+    真实黑胶物理音轨追踪角度计算（纯本地数学公式，零 Token 消耗）：
+    从歌曲 0%（最外圈音轨 +11°）到 100%（最内圈尾音区 +26°），唱臂随播放进度缓慢向圆心推进。
+    返回 (start_deg, end_deg)。
+    """
+    sd = max(clip_start + clip_dur, float(song_dur or 0), 1.0)
+    p0 = max(0.0, min(1.0, clip_start / sd))
+    p1 = max(p0, min(1.0, (clip_start + clip_dur) / sd))
+    outer_deg, inner_deg = 11.0, 26.0
+    return (outer_deg + (inner_deg - outer_deg) * p0, outer_deg + (inner_deg - outer_deg) * p1)
+
+
+def make_tonearm_tracking_parts(
+    width: int,
+    height: int,
+    disc_cx: int,
+    disc_cy: int,
+    disc_size: int,
+    arm_piv_out: Path,
+    base_layer_out: Path,
+) -> tuple[int, int, int] | None:
+    """
+    将 Nano Banana 写实唱臂拆分为供 FFmpeg 实时 rotate 追踪歌曲进度的两层：
+    - arm_piv_out: 以旋转支点为绝对中心的正方形透明唱臂 PNG（含柔和投影，FFmpeg 直接 rotate=angle(t)）
+    - base_layer_out: 1920x1080（或竖屏）静止万向轴承底座前景 PNG（叠在旋转唱臂上方）
+    返回 (overlay_x, overlay_y, box_size)；若无写实资产返回 None。
+    """
+    if not (TONEARM_BASE_PNG.exists() and TONEARM_ARM_PNG.exists()):
+        return None
+    import json as _json
+    meta = _json.loads(TURNTBL_META_JSON.read_text(encoding="utf-8")) if TURNTBL_META_JSON.exists() else {}
+    arm_mx, arm_my = meta.get("arm_mount_ratio", [0.6913, 0.045])
+    base_px, base_py = meta.get("base_pivot_ratio", [0.4988, 0.6745])
+
+    sc = disc_size / 500.0
+    R = disc_size * 0.468
+    px = disc_cx + R + 42.0 * sc
+    py = disc_cy - R + 32.0 * sc
+
+    arm_img = Image.open(TONEARM_ARM_PNG).convert("RGBA")
+    arm_h = max(70, int(round(438 * sc)))
+    arm_w = max(20, int(round(arm_img.width * (arm_h / max(1, arm_img.height)))))
+    arm_r = arm_img.resize((arm_w, arm_h), Image.Resampling.LANCZOS)
+
+    mx_px = int(round(arm_w * arm_mx))
+    my_px = int(round(arm_h * arm_my))
+    half = max(arm_w, arm_h) + int(round(24 * sc))
+    box = half * 2
+    piv_canvas = Image.new("RGBA", (box, box), (0, 0, 0, 0))
+    # 轻微立体投影随唱臂一体绘制
+    sh = Image.new("RGBA", arm_r.size, (0, 0, 0, 0))
+    sh.paste((0, 0, 0, 115), mask=arm_r.getchannel("A"))
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=max(2, int(round(6 * sc)))))
+    piv_canvas.alpha_composite(sh, dest=(half - mx_px + int(round(8 * sc)), half - my_px + int(round(10 * sc))))
+    piv_canvas.alpha_composite(arm_r, dest=(half - mx_px, half - my_px))
+    piv_canvas.save(arm_piv_out, "PNG")
+
+    # 静止底座前景层
+    base_img = Image.open(TONEARM_BASE_PNG).convert("RGBA")
+    base_w = max(32, int(round(142 * sc)))
+    base_h = max(40, int(round(base_img.height * (base_w / max(1, base_img.width)))))
+    base_r = base_img.resize((base_w, base_h), Image.Resampling.LANCZOS)
+
+    base_canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    b_sh = Image.new("RGBA", base_r.size, (0, 0, 0, 0))
+    b_sh.paste((0, 0, 0, 145), mask=base_r.getchannel("A"))
+    b_sh = b_sh.filter(ImageFilter.GaussianBlur(radius=max(2, int(round(8 * sc)))))
+    bx = int(round(px - base_w * base_px))
+    by = int(round(py - base_h * base_py))
+
+    def paste_clamped(dst, src, dx, dy):
+        sx0, sy0 = max(0, -dx), max(0, -dy)
+        sx1, sy1 = min(src.width, dst.width - dx), min(src.height, dst.height - dy)
+        if sx1 > sx0 and sy1 > sy0:
+            dst.alpha_composite(src.crop((sx0, sy0, sx1, sy1)), dest=(max(0, dx), max(0, dy)))
+
+    paste_clamped(base_canvas, b_sh, bx + int(round(6 * sc)), by + int(round(10 * sc)))
+    paste_clamped(base_canvas, base_r, bx, by)
+    base_canvas.save(base_layer_out, "PNG")
+
+    return (int(round(px - half)), int(round(py - half)), box)
+
+
 def make_vinyl_shadow(
     out_path: Path,
     width: int = 1920,
@@ -852,8 +936,7 @@ def make_vinyl_showcase_bg(
             bg, (rx + aw, y_artist + 5), alb_txt, font=f_album,
             fill=(182, 192, 208, 205), shadow_alpha=130, shadow_offset=(0, 2), shadow_blur=5
         )
-    y_line = y_artist + 54
-    ImageDraw.Draw(bg).line([(rx, y_line), (1780, y_line)], fill=(255, 255, 255, 62), width=1)
+    # 极简留白：歌名/歌手下方不加横贯长直线
 
     bg.convert("RGB").save(out_path, "PNG")
 
@@ -933,8 +1016,7 @@ def make_vinyl_showcase_bg_portrait(
     _draw_text_soft_shadow(bg, ((W - tw) // 2, y_title), title, font=f_title, fill=(255, 255, 255, 255), shadow_alpha=175, shadow_blur=8)
     y_artist = y_title + tsize + 14
     _draw_text_soft_shadow(bg, ((W - aw) // 2, y_artist), artist, font=f_artist, fill=(220, 226, 236, 240), shadow_alpha=150, shadow_blur=6)
-    y_line = y_artist + 52
-    ImageDraw.Draw(bg).line([(110, y_line), (W - 110, y_line)], fill=(255, 255, 255, 62), width=1)
+    # 极简留白：歌名/歌手下方不加横贯长直线
 
     bg.convert("RGB").save(out_path, "PNG")
 

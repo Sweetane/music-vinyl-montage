@@ -12,14 +12,21 @@ from ui_renderer import (
     SMALL_DISC_SIZE,
     SMALL_DISC_X,
     SMALL_DISC_Y,
+    LARGE_DISC_CX,
+    LARGE_DISC_CY,
+    LARGE_DISC_SIZE,
     PORTRAIT_W,
     PORTRAIT_H,
     PORTRAIT_LARGE_DISC_SIZE,
+    PORTRAIT_LARGE_DISC_CX,
+    PORTRAIT_LARGE_DISC_CY,
     PORTRAIT_LARGE_DISC_X,
     PORTRAIT_LARGE_DISC_Y,
     PORTRAIT_SMALL_DISC_SIZE,
     PORTRAIT_SMALL_DISC_X,
     PORTRAIT_SMALL_DISC_Y,
+    calc_tracking_angles_deg,
+    make_tonearm_tracking_parts,
     make_vinyl_disc,
     make_vinyl_shadow,
     make_vinyl_shadow_and_arm,
@@ -244,6 +251,7 @@ def render_scrolling_vinyl(
     fps: int = 30,
     crf: int = 19,
     hybrid_mv: bool = False,
+    song_dur: float = 210.0,
 ):
     rk = song["rank"]
     is_portrait = (aspect == "9:16")
@@ -312,12 +320,39 @@ def render_scrolling_vinyl(
     else:
         bg_chain = f"[1:v]fps={fps},format=rgba[bg]"
 
+    # 真实物理音轨进度追踪：若存在 Nano Banana 可拆分写实唱机部件，用 FFmpeg 原生 rotate 表达式让唱臂随歌曲进度缓慢向内扫盘（零 Token 消耗！）
+    arm_piv_png = UI_DIR / f"arm_piv_{'p' if is_portrait else 'l'}.png"
+    base_lyr_png = UI_DIR / f"base_lyr_{'p' if is_portrait else 'l'}.png"
+    disc_cx = PORTRAIT_LARGE_DISC_CX if is_portrait else LARGE_DISC_CX
+    disc_cy = PORTRAIT_LARGE_DISC_CY if is_portrait else LARGE_DISC_CY
+    track_info = make_tonearm_tracking_parts(W_OUT, H_OUT, disc_cx, disc_cy, disc_sz, arm_piv_png, base_lyr_png)
+    if track_info is not None:
+        arm_ox, arm_oy, arm_box = track_info
+        a0_deg, a1_deg = calc_tracking_angles_deg(clip_start, clip_dur, song_dur)
+        a0_rad = a0_deg * 3.1415926535 / 180.0
+        rate_rad = ((a1_deg - a0_deg) * 3.1415926535 / 180.0) / max(0.1, clip_dur)
+        # 顺时针向内扫入（FFmpeg rotate 正值为顺时针）
+        arm_chain = (
+            f"[3:v]format=rgba,rotate={a0_rad:.6f}+{rate_rad:.6f}*t:c=none:ow={arm_box}:oh={arm_box}[armrot];"
+            f"[v1][armrot]overlay={arm_ox}:{arm_oy}:shortest=1[v1a];"
+            f"[v1a][4:v]overlay=0:0:shortest=1"
+        )
+        arm_inputs = [
+            "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(arm_piv_png),
+            "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(base_lyr_png),
+        ]
+        pipe_idx = 5
+    else:
+        arm_chain = "[v1][3:v]overlay=0:0:shortest=1"
+        arm_inputs = ["-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(shared_arm_lg)]
+        pipe_idx = 4
+
     if not has_lrc:
         filter_complex = (
             f"{bg_chain};"
             f"[2:v]format=rgba,rotate=2*PI*t/16:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
             f"[bg][disc]overlay={disc_x}:{disc_y}:shortest=1[v1];"
-            f"[v1][3:v]overlay=0:0:shortest=1,format=yuv420p[vout];"
+            f"{arm_chain},format=yuv420p[vout];"
             f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo[aout]"
         )
         cmd = [
@@ -325,7 +360,7 @@ def render_scrolling_vinyl(
             "-ss", f"{clip_start:.2f}", "-t", f"{clip_dur:.2f}", "-i", str(song["mv_file"]),
             "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(bg_png),
             "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(vinyl_lg_png),
-            "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(shared_arm_lg),
+            *arm_inputs,
             "-filter_complex", filter_complex,
             "-map", "[vout]", "-map", "[aout]",
             "-c:v", "libx264", "-preset", "fast", "-crf", str(crf), "-pix_fmt", "yuv420p",
@@ -339,8 +374,8 @@ def render_scrolling_vinyl(
         f"{bg_chain};"
         f"[2:v]format=rgba,rotate=2*PI*t/16:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
         f"[bg][disc]overlay={disc_x}:{disc_y}:shortest=1[v1];"
-        f"[v1][3:v]overlay=0:0:shortest=1[v2];"
-        f"[v2][4:v]overlay={BOX_X}:{BOX_Y}:shortest=1,format=yuv420p[vout];"
+        f"{arm_chain}[v2];"
+        f"[v2][{pipe_idx}:v]overlay={BOX_X}:{BOX_Y}:shortest=1,format=yuv420p[vout];"
         f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo[aout]"
     )
     cmd = [
@@ -348,7 +383,7 @@ def render_scrolling_vinyl(
         "-ss", f"{clip_start:.2f}", "-t", f"{clip_dur:.2f}", "-i", str(song["mv_file"]),
         "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(bg_png),
         "-loop", "1", "-t", f"{clip_dur:.2f}", "-r", str(fps), "-i", str(vinyl_lg_png),
-        "-loop", "1", "-t", f"{clip_dur:.2f}", "-i", str(shared_arm_lg),
+        *arm_inputs,
         "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{BOX_W}x{BOX_H}", "-r", str(fps), "-i", "pipe:0",
         "-filter_complex", filter_complex,
         "-map", "[vout]", "-map", "[aout]",
@@ -511,7 +546,7 @@ def render_one_song(
             render_scrolling_vinyl(
                 song, lines, clip_start, clip_dur, shared_arm_lg, out_clip,
                 aspect=aspect, total_songs=total_songs, show_rank=show_rank, watermark_text=watermark_text,
-                fps=fps, crf=crf, hybrid_mv=(mode == "hybrid_vinyl"),
+                fps=fps, crf=crf, hybrid_mv=(mode == "hybrid_vinyl"), song_dur=dur,
             )
             return rk, True, f"{mode}({aspect},lrc={len(lines)},{clip_start:.1f}s+{clip_dur:.0f}s)"
         except Exception as e:
