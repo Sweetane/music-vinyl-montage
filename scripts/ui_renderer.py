@@ -42,9 +42,9 @@ PORTRAIT_W = 1080
 PORTRAIT_H = 1920
 PORTRAIT_LARGE_DISC_SIZE = 520
 PORTRAIT_LARGE_DISC_CX = 540
-PORTRAIT_LARGE_DISC_CY = 470
+PORTRAIT_LARGE_DISC_CY = 420
 PORTRAIT_LARGE_DISC_X = PORTRAIT_LARGE_DISC_CX - PORTRAIT_LARGE_DISC_SIZE // 2  # 280
-PORTRAIT_LARGE_DISC_Y = PORTRAIT_LARGE_DISC_CY - PORTRAIT_LARGE_DISC_SIZE // 2  # 210
+PORTRAIT_LARGE_DISC_Y = PORTRAIT_LARGE_DISC_CY - PORTRAIT_LARGE_DISC_SIZE // 2  # 160
 
 PORTRAIT_SMALL_DISC_SIZE = 180
 PORTRAIT_SMALL_DISC_X = 72
@@ -1003,19 +1003,26 @@ def make_vinyl_showcase_bg_portrait(
     ImageDraw.Draw(pl).ellipse((cx - pr, cy - pr, cx + pr, cy + pr), fill=(32, 35, 42, 220), outline=(175, 182, 198, 165), width=3)
     bg = Image.alpha_composite(bg, pl)
 
-    # 居中歌名与歌手（y=810 附近）
+    # 居中歌名与歌手/专辑（y=740 附近，为下方大片居中滚动歌词留足黄金空间）
     title = str(song.get("title") or "").strip()
     artist = str(song.get("artist") or "").strip()
+    album = str(song.get("album") or "").strip()
     draw = ImageDraw.Draw(bg)
-    f_title, tsize, tw, _ = _fit_title_font(draw, title, max_width=920, start_size=54, min_size=32)
-    f_artist = load_font(28, bold=False)
-    ab = draw.textbbox((0, 0), artist, font=f_artist)
-    aw = ab[2] - ab[0]
+    f_title, tsize, tw, _ = _fit_title_font(draw, title, max_width=920, start_size=58, min_size=34)
+    f_artist = load_font(30, bold=False)
+    f_album = load_font(24, bold=False)
+    art_txt, alb_txt = _format_artist_album(draw, artist, album, f_artist, f_album, 920)
+    aw = draw.textbbox((0, 0), art_txt, font=f_artist)[2]
+    alw = draw.textbbox((0, 0), alb_txt, font=f_album)[2] if alb_txt else 0
+    total_sub_w = aw + alw
 
-    y_title = 815
+    y_title = 740
     _draw_text_soft_shadow(bg, ((W - tw) // 2, y_title), title, font=f_title, fill=(255, 255, 255, 255), shadow_alpha=175, shadow_blur=8)
     y_artist = y_title + tsize + 14
-    _draw_text_soft_shadow(bg, ((W - aw) // 2, y_artist), artist, font=f_artist, fill=(220, 226, 236, 240), shadow_alpha=150, shadow_blur=6)
+    sx = (W - total_sub_w) // 2
+    _draw_text_soft_shadow(bg, (sx, y_artist), art_txt, font=f_artist, fill=(220, 226, 236, 240), shadow_alpha=150, shadow_blur=6)
+    if alb_txt:
+        _draw_text_soft_shadow(bg, (sx + aw, y_artist + 5), alb_txt, font=f_album, fill=(182, 192, 208, 205), shadow_alpha=130, shadow_blur=5)
     # 极简留白：歌名/歌手下方不加横贯长直线
 
     bg.convert("RGB").save(out_path, "PNG")

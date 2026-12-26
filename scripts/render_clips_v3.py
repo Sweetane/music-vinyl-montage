@@ -208,16 +208,25 @@ def split_lines_locked(text: str, max_w: int, ref_font: ImageFont.FreeTypeFont) 
     return result[:2]
 
 
-def render_locked_block(orig_lines: list[str], trans_lines: list[str], scale_ratio: float, alpha: float, max_w: int = 940) -> Image.Image:
+def render_locked_block(
+    orig_lines: list[str],
+    trans_lines: list[str],
+    scale_ratio: float,
+    alpha: float,
+    max_w: int = 940,
+    center: bool = False,
+    base_orig_fs: int = 44,
+    base_trans_fs: int = 28,
+) -> Image.Image:
     if alpha <= 0.01:
         return Image.new("RGBA", (max_w, 10), (0, 0, 0, 0))
-    # 拉大主次字号对比：当前高亮句 44px/28px，非当前句按 0.62x 显著缩小至 ~27px/17px
-    orig_size = max(16, int(round(44 * scale_ratio)))
-    trans_size = max(13, int(round(28 * scale_ratio)))
+    # 拉大主次字号对比：横屏 44px/28px，竖屏放大至 58px/36px，非当前句按 0.62x 显著缩小
+    orig_size = max(16, int(round(base_orig_fs * scale_ratio)))
+    trans_size = max(13, int(round(base_trans_fs * scale_ratio)))
     f_orig = ImageFont.truetype(FONT_BOLD if scale_ratio >= 0.88 else FONT_REG, orig_size)
     f_trans = ImageFont.truetype(FONT_REG, trans_size)
 
-    tmp = Image.new("RGBA", (max_w, 280), (0, 0, 0, 0))
+    tmp = Image.new("RGBA", (max_w, 380), (0, 0, 0, 0))
     d = ImageDraw.Draw(tmp)
     a_orig = int(round(255 * alpha))
     a_trans = int(round(215 * alpha))
@@ -225,16 +234,20 @@ def render_locked_block(orig_lines: list[str], trans_lines: list[str], scale_rat
 
     y = 4
     for ln in orig_lines:
-        d.text((2, y + 2), ln, font=f_orig, fill=(0, 0, 0, a_shadow))
-        d.text((0, y), ln, font=f_orig, fill=(255, 255, 255, a_orig))
-        y += orig_size + 8
+        tw = d.textbbox((0, 0), ln, font=f_orig)[2]
+        x = max(0, (max_w - tw) // 2) if center else 0
+        d.text((x + 2, y + 2), ln, font=f_orig, fill=(0, 0, 0, a_shadow))
+        d.text((x, y), ln, font=f_orig, fill=(255, 255, 255, a_orig))
+        y += orig_size + 10
     if trans_lines:
-        y += 2
+        y += 3
         for ln in trans_lines:
-            d.text((2, y + 2), ln, font=f_trans, fill=(0, 0, 0, a_shadow))
-            d.text((0, y), ln, font=f_trans, fill=(224, 232, 244, a_trans))
-            y += trans_size + 6
-    return tmp.crop((0, 0, max_w, max(10, y + 4)))
+            tw = d.textbbox((0, 0), ln, font=f_trans)[2]
+            x = max(0, (max_w - tw) // 2) if center else 0
+            d.text((x + 2, y + 2), ln, font=f_trans, fill=(0, 0, 0, a_shadow))
+            d.text((x, y), ln, font=f_trans, fill=(224, 232, 244, a_trans))
+            y += trans_size + 7
+    return tmp.crop((0, 0, max_w, max(10, y + 6)))
 
 
 def render_scrolling_vinyl(
@@ -268,18 +281,21 @@ def render_scrolling_vinyl(
     make_vinyl_disc(song.get("cover_file") or "", vinyl_lg_png, size=disc_sz)
 
     if is_portrait:
-        BOX_X, BOX_Y, BOX_W, BOX_H = 80, 990, 920, 760
-        SLOT_Y = {-2: -24, -1: 42, 0: 175, 1: 365, 2: 495, 3: 615}
+        # 9:16 竖屏：大幅放大字号（58px/36px）、严格水平居中、舒展铺满下半屏不空荡
+        BOX_X, BOX_Y, BOX_W, BOX_H = 60, 900, 960, 930
+        SLOT_Y = {-2: -24, -1: 68, 0: 255, 1: 505, 2: 675, 3: 830}
+        BASE_ORIG_FS, BASE_TRANS_FS = 58, 36
     else:
         BOX_X, BOX_Y, BOX_W, BOX_H = 840, 372, 960, 620
         SLOT_Y = {-2: -22, -1: 36, 0: 148, 1: 306, 2: 406, 3: 495}
+        BASE_ORIG_FS, BASE_TRANS_FS = 44, 28
     FPS = fps
     total_frames = int(round(clip_dur * FPS))
     TRANS_DUR = 0.45
 
-    # 用高亮态（scale=1.0，44px/28px）预先锁定每句换行，彻底杜绝缩放跳行！
-    ref_orig_font = ImageFont.truetype(FONT_BOLD, 44)
-    ref_trans_font = ImageFont.truetype(FONT_REG, 28)
+    # 用高亮态（scale=1.0）预先锁定每句换行，彻底杜绝缩放跳行！
+    ref_orig_font = ImageFont.truetype(FONT_BOLD, BASE_ORIG_FS)
+    ref_trans_font = ImageFont.truetype(FONT_REG, BASE_TRANS_FS)
     locked_items = []
     for item in all_lines:
         o_lns = split_lines_locked(item["text"], BOX_W - 24, ref_orig_font)
@@ -430,6 +446,9 @@ def render_scrolling_vinyl(
                 scale_ratio=sc,
                 alpha=al,
                 max_w=BOX_W,
+                center=is_portrait,
+                base_orig_fs=BASE_ORIG_FS,
+                base_trans_fs=BASE_TRANS_FS,
             )
             canvas.alpha_composite(blk, dest=(0, max(-blk.height + 1, y_pos)))
 
@@ -457,8 +476,8 @@ def build_mv_right_ass(lines: list[dict], clip_dur: float, out_ass: Path, tight:
     """MV 模式双语字幕：16:9 横屏右下角右对齐；9:16 竖屏底部居中大号双语"""
     if aspect == "9:16":
         play_x, play_y = PORTRAIT_W, PORTRAIT_H
-        orig_fs, trans_fs = 54, 34
-        align, ml, mr, mv = 2, 70, 70, 260
+        orig_fs, trans_fs = 64, 40
+        align, ml, mr, mv = 2, 60, 60, 180
     else:
         play_x, play_y = 1920, 1080
         orig_fs = 56 if tight else 62
