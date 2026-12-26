@@ -1,3 +1,4 @@
+import argparse
 import json
 import subprocess
 import sys
@@ -5,13 +6,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from vinyl_swap_transition import make_vinyl_swap_video
-
-CATALOG_PATH = Path(r"d:\desktop\qq音乐年度报告\MV年度混剪\songs_catalog.json")
-TMP_ROOT = Path(r"E:\antigravity\tmp\qq_mv_montage")
-CLIPS_DIR = TMP_ROOT / "clips_v4"
-CARDS_DIR = TMP_ROOT / "cards"
-PARTS_DIR = TMP_ROOT / "parts_v4"
-FINAL_OUT = Path(r"d:\desktop\qq音乐年度报告\MV年度混剪\2026年度歌单TOP50_MV混剪_Sweetane摆啊糖_Final.mp4")
 
 # 严格禁用任何硬线 wipe 擦除与 radial 旋转渐变！
 # 采用高级电影感转场：水波纹散开(circleopen)、短暂黑场(fadeblack)、短暂白场(fadewhite)、柔和溶叠(dissolve/fade)、柔和羽化渐变推进(smoothleft)
@@ -93,66 +87,76 @@ def xfade_chain(items: list[tuple[Path, str]], out_path: Path, video_trans_dur: 
 
 
 def main():
-    PARTS_DIR.mkdir(parents=True, exist_ok=True)
-    catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    parser = argparse.ArgumentParser(description="通用多曲电影感转场与黑胶抬针换碟合片器")
+    parser.add_argument("--work-dir", type=str, default=".", help="工程目录（含 songs_catalog.json）")
+    parser.add_argument("--tmp-dir", type=str, default="", help="中间缓存目录（默认 <work-dir>/_cache）")
+    parser.add_argument("--output", type=str, default="", help="输出成片路径（默认 <work-dir>/montage_final.mp4）")
+    parser.add_argument("--order", type=str, choices=["asc", "desc"], default="asc", help="播放顺序：asc 正序（1->N）/ desc 倒序（N->1）")
+    parser.add_argument("--no-cards", action="store_true", help="跳过片头/章节卡/片尾，仅直接衔接歌曲片段")
+    args = parser.parse_args()
+
+    work_dir = Path(args.work_dir).resolve()
+    tmp_root = Path(args.tmp_dir).resolve() if args.tmp_dir else (work_dir / "_cache")
+    catalog_path = work_dir / "songs_catalog.json"
+    clips_dir = tmp_root / "clips"
+    cards_dir = tmp_root / "cards"
+    parts_dir = tmp_root / "parts"
+    ui_dir = tmp_root / "ui_cache"
+    final_out = Path(args.output).resolve() if args.output else (work_dir / "montage_final.mp4")
+
+    parts_dir.mkdir(parents=True, exist_ok=True)
+    cards_dir.mkdir(parents=True, exist_ok=True)
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     mode_by_rank = {s["rank"]: (s.get("render_mode") or "mv") for s in catalog}
+    ranks = sorted(mode_by_rank.keys(), reverse=(args.order == "desc"))
 
-    card_videos = {k: CARDS_DIR / f"{k}.mp4" for k in ["intro", "top20", "top10", "top3", "no1", "outro"]}
-    for k, p in card_videos.items():
-        if not p.exists():
-            raise FileNotFoundError(f"Missing filmstrip card video: {p}")
+    timeline: list[tuple[Path, str]] = []
+    if not args.no_cards and (cards_dir / "intro.mp4").exists():
+        timeline.append((cards_dir / "intro.mp4", "card"))
 
-    # 按 NO.50 -> NO.01 倒序组装；遇到相邻两首均为纯黑胶（如 #15 -> #14）自动插入专属【抬针换碟】过场动画！
-    timeline: list[tuple[Path, str]] = [(card_videos["intro"], "card")]
     prev_song_rk = None
     prev_song_mode = None
-    for rk in range(50, 0, -1):
+    for rk in ranks:
         inserted_card = False
-        if rk == 20:
-            timeline.append((card_videos["top20"], "card"))
-            inserted_card = True
-        elif rk == 10:
-            timeline.append((card_videos["top10"], "card"))
-            inserted_card = True
-        elif rk == 3:
-            timeline.append((card_videos["top3"], "card"))
-            inserted_card = True
-        elif rk == 1:
-            timeline.append((card_videos["no1"], "card"))
-            inserted_card = True
+        if not args.no_cards and args.order == "desc":
+            for milestone, key in [(20, "top20"), (10, "top10"), (3, "top3"), (1, "no1")]:
+                if rk == milestone and (cards_dir / f"{key}.mp4").exists():
+                    timeline.append((cards_dir / f"{key}.mp4", "card"))
+                    inserted_card = True
 
         cur_mode = mode_by_rank.get(rk, "mv")
         if (not inserted_card) and prev_song_mode == "vinyl" and cur_mode == "vinyl" and prev_song_rk is not None:
-            swap_mp4 = CARDS_DIR / f"vinyl_swap_{prev_song_rk:02d}_to_{rk:02d}.mp4"
-            make_vinyl_swap_video(prev_song_rk, rk, swap_mp4, duration=2.4)
+            swap_mp4 = cards_dir / f"vinyl_swap_{prev_song_rk:02d}_to_{rk:02d}.mp4"
+            make_vinyl_swap_video(prev_song_rk, rk, swap_mp4, duration=2.4, ui_dir=ui_dir)
             timeline.append((swap_mp4, "swap"))
 
-        clip = CLIPS_DIR / f"clip_{rk:02d}.mp4"
+        clip = clips_dir / f"clip_{rk:02d}.mp4"
         if clip.exists() and clip.stat().st_size > 100_000:
             timeline.append((clip, cur_mode))
             prev_song_rk = rk
             prev_song_mode = cur_mode
         else:
-            raise FileNotFoundError(f"Missing V3 clip: {clip}")
-    timeline.append((card_videos["outro"], "card"))
+            raise FileNotFoundError(f"Missing clip: {clip}")
+
+    if not args.no_cards and (cards_dir / "outro.mp4").exists():
+        timeline.append((cards_dir / "outro.mp4", "card"))
 
     print(f"Total timeline segments: {len(timeline)}", flush=True)
 
-    # 分批树状合成（每组最多 10 段）
     batch_size = 10
     part_items: list[tuple[Path, str]] = []
     for idx in range(0, len(timeline), batch_size):
         chunk = timeline[idx : idx + batch_size]
-        p_out = PARTS_DIR / f"part_{len(part_items)+1:02d}.mp4"
+        p_out = parts_dir / f"part_{len(part_items)+1:02d}.mp4"
         print(f"Fusing batch {len(part_items)+1} ({len(chunk)} segments) -> {p_out.name} ...", flush=True)
         xfade_chain(chunk, p_out, video_trans_dur=0.75, offset_idx=idx, preset="fast")
         part_items.append((p_out, chunk[-1][1]))
 
-    print(f"Fusing {len(part_items)} parts into final V2 masterpiece -> {FINAL_OUT} ...", flush=True)
-    xfade_chain(part_items, FINAL_OUT, video_trans_dur=0.75, offset_idx=3, preset="veryfast")
-    final_dur = probe_duration(FINAL_OUT)
-    size_mb = FINAL_OUT.stat().st_size / (1024 * 1024)
-    print(f"\nALL DONE! {FINAL_OUT}")
+    print(f"Fusing {len(part_items)} parts into final output -> {final_out} ...", flush=True)
+    xfade_chain(part_items, final_out, video_trans_dur=0.75, offset_idx=3, preset="veryfast")
+    final_dur = probe_duration(final_out)
+    size_mb = final_out.stat().st_size / (1024 * 1024)
+    print(f"\nALL DONE! {final_out}")
     print(f"Duration: {int(final_dur//60)}m {int(final_dur%60)}s | Size: {size_mb:.1f} MB", flush=True)
 
 

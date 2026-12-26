@@ -24,8 +24,8 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 from rapidfuzz import fuzz
 
-CATALOG_PATH = Path(r"d:\desktop\qq音乐年度报告\MV年度混剪\songs_catalog.json")
-TMP_ROOT = Path(r"E:\antigravity\tmp\qq_mv_montage")
+CATALOG_PATH = Path("songs_catalog.json")
+TMP_ROOT = Path("_cache")
 WAV_DIR = TMP_ROOT / "align_wav"
 LRC_DIR = TMP_ROOT / "lyrics"
 OUT_DIR = TMP_ROOT / "aligned_lyrics"
@@ -690,16 +690,25 @@ def align_with_lrc(
 
 
 def main():
+    global CATALOG_PATH, TMP_ROOT, WAV_DIR, LRC_DIR, OUT_DIR
     parser = argparse.ArgumentParser(description="使用 faster-whisper + rapidfuzz 进行语音级精准歌词对轴")
+    parser.add_argument("--work-dir", default=".", help="工程目录（含 songs_catalog.json）")
+    parser.add_argument("--tmp-dir", default="", help="中间缓存目录（默认 <work-dir>/_cache）")
     parser.add_argument("--ranks", required=True, help="逗号分隔的排名列表，例如 1,7,10,14")
     parser.add_argument("--model", default="small", help="Whisper 模型规格（推荐 base 或 small，默认 small）")
-    parser.add_argument("--catalog", default=str(CATALOG_PATH), help="songs_catalog.json 路径")
+    parser.add_argument("--catalog", default="", help="可选：显式指定 songs_catalog.json 路径")
     args = parser.parse_args()
+
+    work_dir = Path(args.work_dir).resolve()
+    TMP_ROOT = Path(args.tmp_dir).resolve() if args.tmp_dir else (work_dir / "_cache")
+    WAV_DIR = TMP_ROOT / "align_wav"
+    LRC_DIR = TMP_ROOT / "lyrics"
+    OUT_DIR = TMP_ROOT / "aligned_lyrics"
+    catalog_path = Path(args.catalog).resolve() if args.catalog else (work_dir / "songs_catalog.json")
 
     ensure_proxy_and_cache()
 
     target_ranks = [int(x.strip()) for x in args.ranks.split(",") if x.strip()]
-    catalog_path = Path(args.catalog)
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     by_rank = {int(item["rank"]): item for item in catalog}
 

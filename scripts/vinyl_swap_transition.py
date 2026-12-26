@@ -34,7 +34,7 @@ def ease_in_out_cubic(t: float) -> float:
     return 4 * t * t * t if t < 0.5 else 1 - ((-2 * t + 2) ** 3) / 2
 
 
-def make_vinyl_swap_video(rank_from: int, rank_to: int, out_mp4: Path, duration: float = 2.4):
+def make_vinyl_swap_video(rank_from: int, rank_to: int, out_mp4: Path, duration: float = 2.4, ui_dir: Path | None = None):
     """
     发烧级精密 S 形唱臂【黑胶抬针换碟过场动画】（2.4 秒，30fps，1080p）：
       0.00s - 0.45s: 精密 S 形金属唱臂绕万向轴承优雅抬起 26°，旧唱片减速停转
@@ -42,10 +42,24 @@ def make_vinyl_swap_video(rank_from: int, rank_to: int, out_mp4: Path, duration:
       1.05s - 1.80s: 新黑胶从左侧优雅减速飞入落定到铝合金转盘中心
       1.80s - 2.40s: 精密 S 形金属唱臂优雅压回新唱片沟槽，新黑胶加速启转！
     """
-    bg_a = Image.open(UI_DIR / f"vinyl_bg_{rank_from:02d}.png").convert("RGBA")
-    bg_b = Image.open(UI_DIR / f"vinyl_bg_{rank_to:02d}.png").convert("RGBA")
-    disc_a = Image.open(UI_DIR / f"vinyl_lg_{rank_from:02d}.png").convert("RGBA")
-    disc_b = Image.open(UI_DIR / f"vinyl_lg_{rank_to:02d}.png").convert("RGBA")
+    ud = Path(ui_dir) if ui_dir else UI_DIR
+    bg_a_p = ud / f"vinyl_bg_l_{rank_from:02d}.png"
+    if not bg_a_p.exists():
+        bg_a_p = ud / f"vinyl_bg_{rank_from:02d}.png"
+    bg_b_p = ud / f"vinyl_bg_l_{rank_to:02d}.png"
+    if not bg_b_p.exists():
+        bg_b_p = ud / f"vinyl_bg_{rank_to:02d}.png"
+    disc_a_p = ud / f"vinyl_lg_l_{rank_from:02d}.png"
+    if not disc_a_p.exists():
+        disc_a_p = ud / f"vinyl_lg_{rank_from:02d}.png"
+    disc_b_p = ud / f"vinyl_lg_l_{rank_to:02d}.png"
+    if not disc_b_p.exists():
+        disc_b_p = ud / f"vinyl_lg_{rank_to:02d}.png"
+
+    bg_a = Image.open(bg_a_p).convert("RGBA")
+    bg_b = Image.open(bg_b_p).convert("RGBA")
+    disc_a = Image.open(disc_a_p).convert("RGBA")
+    disc_b = Image.open(disc_b_p).convert("RGBA")
     sheen_lg = _make_static_vinyl_sheen(LARGE_DISC_SIZE)
 
     W, H = 1920, 1080

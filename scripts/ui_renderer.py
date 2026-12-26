@@ -30,6 +30,22 @@ LARGE_DISC_CX = LARGE_DISC_X + LARGE_DISC_SIZE // 2  # 460
 LARGE_DISC_CY = LARGE_DISC_Y + LARGE_DISC_SIZE // 2  # 540
 
 
+# 9:16 竖屏手机版（1080x1920）坐标常量
+PORTRAIT_W = 1080
+PORTRAIT_H = 1920
+PORTRAIT_LARGE_DISC_SIZE = 520
+PORTRAIT_LARGE_DISC_CX = 540
+PORTRAIT_LARGE_DISC_CY = 470
+PORTRAIT_LARGE_DISC_X = PORTRAIT_LARGE_DISC_CX - PORTRAIT_LARGE_DISC_SIZE // 2  # 280
+PORTRAIT_LARGE_DISC_Y = PORTRAIT_LARGE_DISC_CY - PORTRAIT_LARGE_DISC_SIZE // 2  # 210
+
+PORTRAIT_SMALL_DISC_SIZE = 180
+PORTRAIT_SMALL_DISC_X = 72
+PORTRAIT_SMALL_DISC_Y = 1230
+PORTRAIT_SMALL_DISC_CX = PORTRAIT_SMALL_DISC_X + PORTRAIT_SMALL_DISC_SIZE // 2  # 162
+PORTRAIT_SMALL_DISC_CY = PORTRAIT_SMALL_DISC_Y + PORTRAIT_SMALL_DISC_SIZE // 2  # 1320
+
+
 def load_font(size: int, bold: bool = False):
     cands = FONT_CANDIDATES_BOLD if bold else FONT_CANDIDATES_REG
     for p in cands:
@@ -78,22 +94,27 @@ def _draw_text_soft_shadow(
             cx += (bb[2] - bb[0]) + letter_spacing
 
 
-def _draw_top_left_rank(img: Image.Image, rank: int):
+def _draw_top_left_rank(img: Image.Image, rank: int, total_songs: int = 50, show_rank: bool | None = None):
+    if show_rank is None:
+        show_rank = total_songs > 1
+    if not show_rank:
+        return
     f_rank = load_font(34, bold=True)
     _draw_text_soft_shadow(
-        img, (64, 46), f"NO.{rank:02d}/50", font=f_rank,
+        img, (64, 46), f"NO.{rank:02d}/{total_songs:02d}", font=f_rank,
         fill=(255, 255, 255, 245), shadow_alpha=175, shadow_offset=(0, 3), shadow_blur=8, letter_spacing=2
     )
 
 
-def _draw_top_right_watermark(img: Image.Image, width: int = 1920):
+def _draw_top_right_watermark(img: Image.Image, watermark_text: str = "", width: int = 1920):
+    if not watermark_text or not watermark_text.strip():
+        return
     f_mark = load_font(20, bold=False)
-    mark_text = "2026 年度歌单  ·  @Sweetane摆啊糖"
     d = ImageDraw.Draw(img)
-    bb = d.textbbox((0, 0), mark_text, font=f_mark)
+    bb = d.textbbox((0, 0), watermark_text, font=f_mark)
     mw = bb[2] - bb[0]
     _draw_text_soft_shadow(
-        img, (width - mw - 56, 48), mark_text, font=f_mark,
+        img, (width - mw - 56, 48), watermark_text, font=f_mark,
         fill=(255, 255, 255, 138), shadow_alpha=120, shadow_offset=(0, 2), shadow_blur=4
     )
 
@@ -505,8 +526,16 @@ def make_vinyl_arm_large(out_path: Path, width: int = 1920, height: int = 1080):
     img.save(out_path, "PNG")
 
 
-def make_song_overlay(song: dict, out_path: Path, width: int = 1920, height: int = 1080):
-    """MV 全屏模式前景 UI：左上角极简 NO.XX/50 + 左下角精密唱机右侧歌名与歌手名（#10/#38 调小防与长歌词重叠）"""
+def make_song_overlay(
+    song: dict,
+    out_path: Path,
+    width: int = 1920,
+    height: int = 1080,
+    total_songs: int = 50,
+    show_rank: bool | None = None,
+    watermark_text: str = "",
+):
+    """MV 全屏模式前景 UI：左上角极简 NO.XX/NN（单曲自动隐藏）+ 可选水印 + 左下角精密唱机右侧歌名与歌手名"""
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
@@ -518,21 +547,24 @@ def make_song_overlay(song: dict, out_path: Path, width: int = 1920, height: int
         alpha = int(214 * (t ** 1.55))
         draw.line([(0, y), (width, y)], fill=(8, 10, 14, alpha))
 
-    # 顶部极轻压暗
-    top_h = 120
-    for y in range(0, top_h):
-        t = 1.0 - y / top_h
-        alpha = int(76 * (t ** 1.6))
-        draw.line([(0, y), (width, y)], fill=(8, 10, 14, alpha))
+    # 顶部极轻压暗（仅在有角标或水印时添加）
+    if (show_rank is True or (show_rank is None and total_songs > 1)) or watermark_text:
+        top_h = 120
+        for y in range(0, top_h):
+            t = 1.0 - y / top_h
+            alpha = int(76 * (t ** 1.6))
+            draw.line([(0, y), (width, y)], fill=(8, 10, 14, alpha))
 
-    _draw_top_left_rank(img, int(song["rank"]))
-    _draw_top_right_watermark(img, width=width)
+    _draw_top_left_rank(img, int(song.get("rank", 1)), total_songs=total_songs, show_rank=show_rank)
+    _draw_top_right_watermark(img, watermark_text=watermark_text, width=width)
 
     # 小黑胶占据 x=100..296，精密轴承底座延展至 ~328，文字从 x=346 开始留足精致呼吸间距
-    rk = int(song["rank"])
+    title = str(song.get("title") or "").strip()
+    artist = str(song.get("artist") or "").strip()
     text_x = 346
-    # 针对 #10 (I Do...) 和 #38 (Goodbye Henry.) 专门收窄调小歌名，彻底杜绝与右下角大歌词重叠！
-    if rk in (10, 38):
+    # 自动按歌名长度识别紧凑型长歌名（如含 feat. 或超长拉丁歌名），彻底杜绝与右下角大歌词重叠！
+    is_long_title = len(title) >= 22 or "(feat." in title.lower()
+    if song.get("show_lyrics") and is_long_title:
         max_text_w = 430
         start_sz = 38
     elif song.get("show_lyrics"):
@@ -542,15 +574,12 @@ def make_song_overlay(song: dict, out_path: Path, width: int = 1920, height: int
         max_text_w = width - text_x - 84
         start_sz = 52
 
-    title = str(song.get("title") or "").strip()
-    artist = str(song.get("artist") or "").strip()
-
     m_paren = re.search(r"\s*(\([^)]+\))\s*$", title)
     main_title = title[:m_paren.start()].strip() if m_paren else title
     sub_paren = m_paren.group(1) if m_paren else ""
 
     draw = ImageDraw.Draw(img)
-    paren_sz = 21 if rk in (10, 38) else 25
+    paren_sz = 21 if (song.get("show_lyrics") and is_long_title) else 25
     f_paren = load_font(paren_sz, bold=False)
     paren_w = 0
     if sub_paren:
@@ -560,7 +589,7 @@ def make_song_overlay(song: dict, out_path: Path, width: int = 1920, height: int
     f_title, tsize, main_w, th = _fit_title_font(
         draw, main_title, max_width=max(220, max_text_w - paren_w), start_size=start_sz, min_size=26
     )
-    f_artist = load_font(24 if rk in (10, 38) else 26, bold=False)
+    f_artist = load_font(24 if (song.get("show_lyrics") and is_long_title) else 26, bold=False)
 
     y_title = 866 + max(0, (50 - tsize) // 2)
     _draw_text_soft_shadow(
@@ -582,8 +611,17 @@ def make_song_overlay(song: dict, out_path: Path, width: int = 1920, height: int
     img.save(out_path, "PNG")
 
 
-def make_vinyl_showcase_bg(song: dict, cover_path: str, out_path: Path, width: int = 1920, height: int = 1080):
-    """模式B（纯封面曲目）：全屏模糊专辑封面氛围底图 + 左侧 500px 唱盘柔阴影 + 右侧大歌名/歌手/极细分隔线"""
+def make_vinyl_showcase_bg(
+    song: dict,
+    cover_path: str,
+    out_path: Path,
+    width: int = 1920,
+    height: int = 1080,
+    total_songs: int = 50,
+    show_rank: bool | None = None,
+    watermark_text: str = "",
+):
+    """模式B（纯封面曲目，16:9 横屏）：全屏模糊专辑封面氛围底图 + 左侧 500px 唱盘柔阴影 + 右侧大歌名/歌手/极细分隔线"""
     if cover_path and Path(cover_path).exists():
         cov = Image.open(cover_path).convert("RGB")
         cw, ch = cov.size
@@ -608,8 +646,8 @@ def make_vinyl_showcase_bg(song: dict, cover_path: str, out_path: Path, width: i
     vig = vig.filter(ImageFilter.GaussianBlur(radius=110))
     bg = Image.alpha_composite(bg, vig)
 
-    _draw_top_left_rank(bg, int(song["rank"]))
-    _draw_top_right_watermark(bg, width=width)
+    _draw_top_left_rank(bg, int(song.get("rank", 1)), total_songs=total_songs, show_rank=show_rank)
+    _draw_top_right_watermark(bg, watermark_text=watermark_text, width=width)
 
     # 左侧 500px 唱盘深邃立体底阴影 + 轻微转盘金属托盘暗环（Platter Rim）
     cx, cy = LARGE_DISC_CX, LARGE_DISC_CY
@@ -649,3 +687,110 @@ def make_vinyl_showcase_bg(song: dict, cover_path: str, out_path: Path, width: i
     ImageDraw.Draw(bg).line([(rx, y_line), (1780, y_line)], fill=(255, 255, 255, 62), width=1)
 
     bg.convert("RGB").save(out_path, "PNG")
+
+
+# ==============================================================================
+# 9:16 竖屏手机版自适应模板（1080×1920，小红书 / 抖音 / B站竖屏直出）
+# ==============================================================================
+def make_vinyl_arm_large_portrait(out_path: Path):
+    """9:16 竖屏上方居中 520px 大黑胶的【静止蝴蝶结高光 + 精密 S 形唱臂】前景"""
+    img = render_tonearm_layer(
+        PORTRAIT_W, PORTRAIT_H,
+        PORTRAIT_LARGE_DISC_CX, PORTRAIT_LARGE_DISC_CY, PORTRAIT_LARGE_DISC_SIZE,
+        angle_deg=0.0, include_sheen=True
+    )
+    img.save(out_path, "PNG")
+
+
+def make_vinyl_arm_small_portrait(out_path: Path):
+    """9:16 竖屏 MV 模式小黑胶前景"""
+    img = render_tonearm_layer(
+        PORTRAIT_W, PORTRAIT_H,
+        PORTRAIT_SMALL_DISC_CX, PORTRAIT_SMALL_DISC_CY, PORTRAIT_SMALL_DISC_SIZE,
+        angle_deg=0.0, include_sheen=True
+    )
+    img.save(out_path, "PNG")
+
+
+def make_vinyl_showcase_bg_portrait(
+    song: dict,
+    cover_path: str,
+    out_path: Path,
+    total_songs: int = 1,
+    show_rank: bool | None = None,
+    watermark_text: str = "",
+):
+    """9:16 竖屏纯黑胶模式：全屏模糊专辑封面 + 上方居中 520px 唱盘 + 中间居中歌名/歌手/分隔线 + 下方大片滚动歌词区"""
+    W, H = PORTRAIT_W, PORTRAIT_H
+    if cover_path and Path(cover_path).exists():
+        cov = Image.open(cover_path).convert("RGB")
+        cw, ch = cov.size
+        scale = max(W / cw, H / ch)
+        nw, nh = int(cw * scale), int(ch * scale)
+        cov = cov.resize((nw, nh), Image.Resampling.LANCZOS)
+        bg = cov.crop(((nw - W) // 2, (nh - H) // 2, (nw - W) // 2 + W, (nh - H) // 2 + H))
+        bg = bg.filter(ImageFilter.GaussianBlur(radius=52))
+    else:
+        bg = Image.new("RGB", (W, H), (22, 26, 36))
+
+    bg = bg.convert("RGBA")
+    bg = Image.alpha_composite(bg, Image.new("RGBA", (W, H), (10, 12, 18, 162)))
+
+    _draw_top_left_rank(bg, int(song.get("rank", 1)), total_songs=total_songs, show_rank=show_rank)
+    _draw_top_right_watermark(bg, watermark_text=watermark_text, width=W)
+
+    cx, cy = PORTRAIT_LARGE_DISC_CX, PORTRAIT_LARGE_DISC_CY
+    r = int(PORTRAIT_LARGE_DISC_SIZE * 0.472)
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).ellipse((cx - r - 18, cy - r + 14, cx + r + 18, cy + r + 38), fill=(0, 0, 0, 195))
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=30))
+    bg = Image.alpha_composite(bg, sh)
+
+    pl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    pr = r + 6
+    ImageDraw.Draw(pl).ellipse((cx - pr, cy - pr, cx + pr, cy + pr), fill=(32, 35, 42, 220), outline=(175, 182, 198, 165), width=3)
+    bg = Image.alpha_composite(bg, pl)
+
+    # 居中歌名与歌手（y=810 附近）
+    title = str(song.get("title") or "").strip()
+    artist = str(song.get("artist") or "").strip()
+    draw = ImageDraw.Draw(bg)
+    f_title, tsize, tw, _ = _fit_title_font(draw, title, max_width=920, start_size=54, min_size=32)
+    f_artist = load_font(28, bold=False)
+    ab = draw.textbbox((0, 0), artist, font=f_artist)
+    aw = ab[2] - ab[0]
+
+    y_title = 815
+    _draw_text_soft_shadow(bg, ((W - tw) // 2, y_title), title, font=f_title, fill=(255, 255, 255, 255), shadow_alpha=175, shadow_blur=8)
+    y_artist = y_title + tsize + 14
+    _draw_text_soft_shadow(bg, ((W - aw) // 2, y_artist), artist, font=f_artist, fill=(220, 226, 236, 240), shadow_alpha=150, shadow_blur=6)
+    y_line = y_artist + 52
+    ImageDraw.Draw(bg).line([(110, y_line), (W - 110, y_line)], fill=(255, 255, 255, 62), width=1)
+
+    bg.convert("RGB").save(out_path, "PNG")
+
+
+def make_song_overlay_portrait(
+    song: dict,
+    out_path: Path,
+    total_songs: int = 1,
+    show_rank: bool | None = None,
+    watermark_text: str = "",
+):
+    """9:16 竖屏 MV 模式前景 UI：居中 MV 下方配小黑胶 + 歌名/歌手，最下方留给大号居中双语歌词"""
+    W, H = PORTRAIT_W, PORTRAIT_H
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    _draw_top_left_rank(img, int(song.get("rank", 1)), total_songs=total_songs, show_rank=show_rank)
+    _draw_top_right_watermark(img, watermark_text=watermark_text, width=W)
+
+    title = str(song.get("title") or "").strip()
+    artist = str(song.get("artist") or "").strip()
+    tx = PORTRAIT_SMALL_DISC_X + PORTRAIT_SMALL_DISC_SIZE + 54
+    draw = ImageDraw.Draw(img)
+    f_title, tsize, _, _ = _fit_title_font(draw, title, max_width=W - tx - 72, start_size=46, min_size=28)
+    f_artist = load_font(26, bold=False)
+
+    y_title = PORTRAIT_SMALL_DISC_CY - 48
+    _draw_text_soft_shadow(img, (tx, y_title), title, font=f_title, fill=(255, 255, 255, 255), shadow_alpha=180, shadow_blur=8)
+    _draw_text_soft_shadow(img, (tx, y_title + tsize + 12), artist, font=f_artist, fill=(220, 226, 236, 240), shadow_alpha=155, shadow_blur=6)
+    img.save(out_path, "PNG")

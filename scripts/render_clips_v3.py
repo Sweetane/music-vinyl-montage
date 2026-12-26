@@ -12,19 +12,32 @@ from ui_renderer import (
     SMALL_DISC_SIZE,
     SMALL_DISC_X,
     SMALL_DISC_Y,
+    PORTRAIT_W,
+    PORTRAIT_H,
+    PORTRAIT_LARGE_DISC_SIZE,
+    PORTRAIT_LARGE_DISC_X,
+    PORTRAIT_LARGE_DISC_Y,
+    PORTRAIT_SMALL_DISC_SIZE,
+    PORTRAIT_SMALL_DISC_X,
+    PORTRAIT_SMALL_DISC_Y,
     make_vinyl_disc,
     make_vinyl_shadow,
     make_vinyl_shadow_and_arm,
     make_vinyl_arm_large,
+    make_vinyl_arm_large_portrait,
+    make_vinyl_arm_small_portrait,
     make_song_overlay,
+    make_song_overlay_portrait,
     make_vinyl_showcase_bg,
+    make_vinyl_showcase_bg_portrait,
 )
 
-CATALOG_PATH = Path(r"d:\desktop\qq音乐年度报告\MV年度混剪\songs_catalog.json")
-WM_SPEC_PATH = Path(r"d:\desktop\qq音乐年度报告\MV年度混剪\watermark_crop_spec.json")
-TMP_ROOT = Path(r"E:\antigravity\tmp\qq_mv_montage")
-CLIPS_DIR = TMP_ROOT / "clips_v4"
-UI_DIR = TMP_ROOT / "ui_cache_v4"
+# 运行时由 --work-dir / --tmp-dir 动态绑定，无硬编码个人目录
+CATALOG_PATH = Path("songs_catalog.json")
+WM_SPEC_PATH = Path("watermark_crop_spec.json")
+TMP_ROOT = Path("E:/antigravity/tmp/music_vinyl_montage")
+CLIPS_DIR = TMP_ROOT / "clips"
+UI_DIR = TMP_ROOT / "ui_cache"
 ALIGNED_DIR = TMP_ROOT / "aligned_lyrics"
 TRANS_PATH = TMP_ROOT / "bilingual_translations.json"
 
@@ -194,14 +207,38 @@ def render_locked_block(orig_lines: list[str], trans_lines: list[str], scale_rat
     return tmp.crop((0, 0, max_w, max(10, y + 4)))
 
 
-def render_scrolling_vinyl(song: dict, all_lines: list[dict], clip_start: float, clip_dur: float, shared_arm_lg: Path, out_mp4: Path):
+def render_scrolling_vinyl(
+    song: dict,
+    all_lines: list[dict],
+    clip_start: float,
+    clip_dur: float,
+    shared_arm_lg: Path,
+    out_mp4: Path,
+    aspect: str = "16:9",
+    total_songs: int = 1,
+    show_rank: bool | None = None,
+    watermark_text: str = "",
+):
     rk = song["rank"]
-    bg_png = UI_DIR / f"vinyl_bg_{rk:02d}.png"
-    vinyl_lg_png = UI_DIR / f"vinyl_lg_{rk:02d}.png"
-    make_vinyl_showcase_bg(song, song.get("cover_file") or "", bg_png)
-    make_vinyl_disc(song.get("cover_file") or "", vinyl_lg_png, size=500)
+    is_portrait = (aspect == "9:16")
+    bg_png = UI_DIR / f"vinyl_bg_{'p' if is_portrait else 'l'}_{rk:02d}.png"
+    disc_sz = PORTRAIT_LARGE_DISC_SIZE if is_portrait else 500
+    disc_x = PORTRAIT_LARGE_DISC_X if is_portrait else 210
+    disc_y = PORTRAIT_LARGE_DISC_Y if is_portrait else 290
+    vinyl_lg_png = UI_DIR / f"vinyl_lg_{'p' if is_portrait else 'l'}_{rk:02d}.png"
 
-    BOX_X, BOX_Y, BOX_W, BOX_H = 840, 372, 960, 620
+    if is_portrait:
+        make_vinyl_showcase_bg_portrait(song, song.get("cover_file") or "", bg_png, total_songs=total_songs, show_rank=show_rank, watermark_text=watermark_text)
+    else:
+        make_vinyl_showcase_bg(song, song.get("cover_file") or "", bg_png, total_songs=total_songs, show_rank=show_rank, watermark_text=watermark_text)
+    make_vinyl_disc(song.get("cover_file") or "", vinyl_lg_png, size=disc_sz)
+
+    if is_portrait:
+        BOX_X, BOX_Y, BOX_W, BOX_H = 80, 990, 920, 760
+        SLOT_Y = {-2: -24, -1: 42, 0: 175, 1: 365, 2: 495, 3: 615}
+    else:
+        BOX_X, BOX_Y, BOX_W, BOX_H = 840, 372, 960, 620
+        SLOT_Y = {-2: -22, -1: 36, 0: 148, 1: 306, 2: 406, 3: 495}
     FPS = 30
     total_frames = int(round(clip_dur * FPS))
     TRANS_DUR = 0.45
@@ -224,7 +261,6 @@ def render_scrolling_vinyl(song: dict, all_lines: list[dict], clip_start: float,
     has_lrc = bool(locked_items)
 
     # 整体上移 + 拉大主次字号与透明度对比（聚焦句 1.0x/1.0a，上下句 0.62x/0.38a）
-    SLOT_Y = {-2: -22, -1: 36, 0: 148, 1: 306, 2: 406, 3: 495}
     SLOT_SCALE = {-2: 0.54, -1: 0.62, 0: 1.00, 1: 0.62, 2: 0.54, 3: 0.50}
     SLOT_ALPHA = {-2: 0.00, -1: 0.38, 0: 1.00, 1: 0.38, 2: 0.14, 3: 0.00}
 
@@ -240,8 +276,8 @@ def render_scrolling_vinyl(song: dict, all_lines: list[dict], clip_start: float,
     if not has_lrc:
         filter_complex = (
             f"[1:v]fps=30,format=rgba[bg];"
-            f"[2:v]format=rgba,rotate=2*PI*t/16:c=none:ow=500:oh=500[disc];"
-            f"[bg][disc]overlay=210:290:shortest=1[v1];"
+            f"[2:v]format=rgba,rotate=2*PI*t/16:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
+            f"[bg][disc]overlay={disc_x}:{disc_y}:shortest=1[v1];"
             f"[v1][3:v]overlay=0:0:shortest=1,format=yuv420p[vout];"
             f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo[aout]"
         )
@@ -262,8 +298,8 @@ def render_scrolling_vinyl(song: dict, all_lines: list[dict], clip_start: float,
 
     filter_complex = (
         f"[1:v]fps=30,format=rgba[bg];"
-        f"[2:v]format=rgba,rotate=2*PI*t/16:c=none:ow=500:oh=500[disc];"
-        f"[bg][disc]overlay=210:290:shortest=1[v1];"
+        f"[2:v]format=rgba,rotate=2*PI*t/16:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
+        f"[bg][disc]overlay={disc_x}:{disc_y}:shortest=1[v1];"
         f"[v1][3:v]overlay=0:0:shortest=1[v2];"
         f"[v2][4:v]overlay={BOX_X}:{BOX_Y}:shortest=1,format=yuv420p[vout];"
         f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo[aout]"
@@ -343,21 +379,27 @@ def fmt_ass_time(sec: float) -> str:
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
-def build_mv_right_ass(lines: list[dict], clip_dur: float, out_ass: Path, tight: bool = False):
-    """MV 全屏模式右下角右对齐微软雅黑粗体大号双语字幕（常规原语62px/译文40px；歌名偏宽曲目原语56px/译文36px，右边距115px）"""
-    orig_fs = 56 if tight else 62
-    trans_fs = 36 if tight else 40
-    margin_l = 860 if tight else 760
+def build_mv_right_ass(lines: list[dict], clip_dur: float, out_ass: Path, tight: bool = False, aspect: str = "16:9"):
+    """MV 模式双语字幕：16:9 横屏右下角右对齐；9:16 竖屏底部居中大号双语"""
+    if aspect == "9:16":
+        play_x, play_y = PORTRAIT_W, PORTRAIT_H
+        orig_fs, trans_fs = 54, 34
+        align, ml, mr, mv = 2, 70, 70, 260
+    else:
+        play_x, play_y = 1920, 1080
+        orig_fs = 56 if tight else 62
+        trans_fs = 36 if tight else 40
+        align, ml, mr, mv = 3, (860 if tight else 760), 115, 96
     header = f"""[Script Info]
 ScriptType: v4.00+
-PlayResX: 1920
-PlayResY: 1080
+PlayResX: {play_x}
+PlayResY: {play_y}
 WrapStyle: 0
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: MVRightOrig,Microsoft YaHei UI,{orig_fs},&H00FFFFFF,&H00CCCCCC,&H00080A0E,&H96000000,-1,0,0,0,100,100,1.0,0,1,2.6,1.8,3,{margin_l},115,96,1
+Style: MVRightOrig,Microsoft YaHei UI,{orig_fs},&H00FFFFFF,&H00CCCCCC,&H00080A0E,&H96000000,-1,0,0,0,100,100,1.0,0,1,2.6,1.8,{align},{ml},{mr},{mv},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -385,7 +427,19 @@ def escape_ffmpeg_path(p: Path) -> str:
     return str(p).replace("\\", "/").replace(":", "\\:")
 
 
-def render_one_song(song: dict, wm_specs: dict, trans_db: dict, shared_shadow_sm: Path, shared_arm_sm: Path, shared_arm_lg: Path, force: bool = False):
+def render_one_song(
+    song: dict,
+    wm_specs: dict,
+    trans_db: dict,
+    shared_shadow_sm: Path,
+    shared_arm_sm: Path,
+    shared_arm_lg: Path,
+    force: bool = False,
+    aspect: str = "16:9",
+    total_songs: int = 1,
+    show_rank: bool | None = None,
+    watermark_text: str = "",
+):
     rk = song["rank"]
     out_clip = CLIPS_DIR / f"clip_{rk:02d}.mp4"
     if out_clip.exists() and out_clip.stat().st_size > 200_000 and not force:
@@ -413,22 +467,33 @@ def render_one_song(song: dict, wm_specs: dict, trans_db: dict, shared_shadow_sm
 
     if mode == "vinyl":
         try:
-            render_scrolling_vinyl(song, lines, clip_start, clip_dur, shared_arm_lg, out_clip)
-            return rk, True, f"vinyl_scroll(lrc={len(lines)},{clip_start:.1f}s+{clip_dur:.0f}s)"
+            render_scrolling_vinyl(
+                song, lines, clip_start, clip_dur, shared_arm_lg, out_clip,
+                aspect=aspect, total_songs=total_songs, show_rank=show_rank, watermark_text=watermark_text,
+            )
+            return rk, True, f"vinyl_scroll({aspect},lrc={len(lines)},{clip_start:.1f}s+{clip_dur:.0f}s)"
         except Exception as e:
             return rk, False, str(e)[:140]
 
-    # MV 全屏模式
-    vinyl_png = UI_DIR / f"vinyl_sm_{rk:02d}.png"
-    overlay_png = UI_DIR / f"overlay_{rk:02d}.png"
-    make_vinyl_disc(song.get("cover_file") or "", vinyl_png, size=SMALL_DISC_SIZE)
-    make_song_overlay(song, overlay_png)
+    # MV 模式（支持 16:9 横屏与 9:16 竖屏）
+    is_portrait = (aspect == "9:16")
+    disc_sz = PORTRAIT_SMALL_DISC_SIZE if is_portrait else SMALL_DISC_SIZE
+    disc_x = PORTRAIT_SMALL_DISC_X if is_portrait else SMALL_DISC_X
+    disc_y = PORTRAIT_SMALL_DISC_Y if is_portrait else SMALL_DISC_Y
+    vinyl_png = UI_DIR / f"vinyl_sm_{'p' if is_portrait else 'l'}_{rk:02d}.png"
+    overlay_png = UI_DIR / f"overlay_{'p' if is_portrait else 'l'}_{rk:02d}.png"
+    make_vinyl_disc(song.get("cover_file") or "", vinyl_png, size=disc_sz)
+    if is_portrait:
+        make_song_overlay_portrait(song, overlay_png, total_songs=total_songs, show_rank=show_rank, watermark_text=watermark_text)
+    else:
+        make_song_overlay(song, overlay_png, total_songs=total_songs, show_rank=show_rank, watermark_text=watermark_text)
 
     sub_filter = ""
     if show_lyrics and lines:
         ass_path = UI_DIR / f"sub_v3_{rk:02d}.ass"
-        is_tight = rk in (10, 18, 38)
-        cnt = build_mv_right_ass(lines, clip_dur, ass_path, tight=is_tight)
+        title_str = str(song.get("title") or "")
+        is_tight = len(title_str) >= 22 or "(feat." in title_str.lower()
+        cnt = build_mv_right_ass(lines, clip_dur, ass_path, tight=is_tight, aspect=aspect)
         if cnt > 0:
             sub_filter = f",subtitles='{escape_ffmpeg_path(ass_path)}'"
 
@@ -443,23 +508,32 @@ def render_one_song(song: dict, wm_specs: dict, trans_db: dict, shared_shadow_sm
             except Exception:
                 pass
 
-    aspect = (eff_w / eff_h) if (eff_w and eff_h) else 1.777
-    if 1.55 <= aspect <= 2.05:
-        base_chain = f"[0:v]{pre_crop}scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=rgba[bg]"
-    else:
+    if is_portrait:
+        # 9:16 竖屏：同源模糊暗背景铺满 1080x1920 + 上中段居中叠放原比例 MV
         base_chain = (
             f"[0:v]{pre_crop}fps=30,split=2[vbg][vfg];"
-            f"[vbg]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,boxblur=26:5,eq=brightness=-0.16:saturation=0.85[bgblur];"
-            f"[vfg]scale=1920:1080:force_original_aspect_ratio=decrease[fgfit];"
-            f"[bgblur][fgfit]overlay=(W-w)/2:(H-h)/2,format=rgba[bg]"
+            f"[vbg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=30:6,eq=brightness=-0.22:saturation=0.82[bgblur];"
+            f"[vfg]scale=1080:900:force_original_aspect_ratio=decrease[fgfit];"
+            f"[bgblur][fgfit]overlay=(W-w)/2:260,format=rgba[bg]"
         )
+    else:
+        aspect_ratio = (eff_w / eff_h) if (eff_w and eff_h) else 1.777
+        if 1.55 <= aspect_ratio <= 2.05:
+            base_chain = f"[0:v]{pre_crop}scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=rgba[bg]"
+        else:
+            base_chain = (
+                f"[0:v]{pre_crop}fps=30,split=2[vbg][vfg];"
+                f"[vbg]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,boxblur=26:5,eq=brightness=-0.16:saturation=0.85[bgblur];"
+                f"[vfg]scale=1920:1080:force_original_aspect_ratio=decrease[fgfit];"
+                f"[bgblur][fgfit]overlay=(W-w)/2:(H-h)/2,format=rgba[bg]"
+            )
 
     filter_complex = (
         f"{base_chain};"
         f"[bg][1:v]overlay=0:0[v1];"
         f"[v1][2:v]overlay=0:0[v2];"
-        f"[3:v]format=rgba,rotate=2*PI*t/14:c=none:ow={SMALL_DISC_SIZE}:oh={SMALL_DISC_SIZE}[disc];"
-        f"[v2][disc]overlay={SMALL_DISC_X}:{SMALL_DISC_Y}:shortest=1[v3];"
+        f"[3:v]format=rgba,rotate=2*PI*t/14:c=none:ow={disc_sz}:oh={disc_sz}[disc];"
+        f"[v2][disc]overlay={disc_x}:{disc_y}:shortest=1[v3];"
         f"[v3][4:v]overlay=0:0:shortest=1,format=yuv420p{sub_filter}[vout];"
         f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo[aout]"
     )
@@ -484,36 +558,72 @@ def render_one_song(song: dict, wm_specs: dict, trans_db: dict, shared_shadow_sm
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--ranks", type=str, default="")
+    global CATALOG_PATH, WM_SPEC_PATH, TMP_ROOT, CLIPS_DIR, UI_DIR, ALIGNED_DIR, TRANS_PATH
+    parser = argparse.ArgumentParser(description="通用音乐推歌与 MV/黑胶双模式单曲渲染器")
+    parser.add_argument("--work-dir", type=str, default=".", help="工程目录（含 songs_catalog.json）")
+    parser.add_argument("--tmp-dir", type=str, default="", help="大体积缓存目录（默认优先 E:/antigravity/tmp/<project> 或 <work-dir>/_cache）")
+    parser.add_argument("--ranks", type=str, default="", help="指定渲染排名，如 1,3,5；留空渲染全部")
+    parser.add_argument("--aspect", type=str, choices=["16:9", "9:16"], default="16:9", help="画幅比例：16:9 横屏 / 9:16 竖屏手机版")
+    parser.add_argument("--watermark", type=str, default="", help="右上角自定义水印文案（默认空 = 纯净无水印）")
+    parser.add_argument("--hide-rank", action="store_true", help="强制隐藏左上角排名角标（单曲时默认自动隐藏）")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--workers", type=int, default=3)
     args = parser.parse_args()
 
+    work_dir = Path(args.work_dir).resolve()
+    CATALOG_PATH = work_dir / "songs_catalog.json"
+    WM_SPEC_PATH = work_dir / "watermark_crop_spec.json"
+    if args.tmp_dir:
+        TMP_ROOT = Path(args.tmp_dir).resolve()
+    else:
+        TMP_ROOT = work_dir / "_cache"
+    CLIPS_DIR = TMP_ROOT / "clips"
+    UI_DIR = TMP_ROOT / "ui_cache"
+    ALIGNED_DIR = TMP_ROOT / "aligned_lyrics"
+    TRANS_PATH = TMP_ROOT / "bilingual_translations.json"
+
     CLIPS_DIR.mkdir(parents=True, exist_ok=True)
     UI_DIR.mkdir(parents=True, exist_ok=True)
 
-    shared_shadow_sm = UI_DIR / "shared_shadow_sm.png"
-    shared_arm_sm = UI_DIR / "shared_arm_sm.png"
-    shared_arm_lg = UI_DIR / "shared_arm_lg.png"
-    make_vinyl_shadow(shared_shadow_sm)
-    make_vinyl_shadow_and_arm(shared_arm_sm)
-    make_vinyl_arm_large(shared_arm_lg)
+    is_portrait = (args.aspect == "9:16")
+    if is_portrait:
+        shared_shadow_sm = UI_DIR / "shared_shadow_sm_p.png"
+        shared_arm_sm = UI_DIR / "shared_arm_sm_p.png"
+        shared_arm_lg = UI_DIR / "shared_arm_lg_p.png"
+        make_vinyl_shadow(shared_shadow_sm, width=PORTRAIT_W, height=PORTRAIT_H, disc_size=PORTRAIT_SMALL_DISC_SIZE, disc_x=PORTRAIT_SMALL_DISC_X, disc_y=PORTRAIT_SMALL_DISC_Y)
+        make_vinyl_arm_small_portrait(shared_arm_sm)
+        make_vinyl_arm_large_portrait(shared_arm_lg)
+    else:
+        shared_shadow_sm = UI_DIR / "shared_shadow_sm.png"
+        shared_arm_sm = UI_DIR / "shared_arm_sm.png"
+        shared_arm_lg = UI_DIR / "shared_arm_lg.png"
+        make_vinyl_shadow(shared_shadow_sm)
+        make_vinyl_shadow_and_arm(shared_arm_sm)
+        make_vinyl_arm_large(shared_arm_lg)
 
     wm_specs = json.loads(WM_SPEC_PATH.read_text(encoding="utf-8")) if WM_SPEC_PATH.exists() else {}
     trans_db = json.loads(TRANS_PATH.read_text(encoding="utf-8")) if TRANS_PATH.exists() else {}
     catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    total_songs = len(catalog)
+    show_rank = False if args.hide_rank else (total_songs > 1)
+
     if args.ranks:
         want = {int(x.strip()) for x in args.ranks.split(",") if x.strip()}
         targets = [s for s in catalog if s["rank"] in want]
     else:
         targets = catalog
 
-    print(f"Rendering V3 clips ({len(targets)} songs, workers={args.workers})...", flush=True)
+    print(f"Rendering clips ({len(targets)} songs, aspect={args.aspect}, workers={args.workers})...", flush=True)
     ok_cnt = 0
     fails = []
     with ThreadPoolExecutor(max_workers=args.workers) as ex:
-        futs = {ex.submit(render_one_song, s, wm_specs, trans_db, shared_shadow_sm, shared_arm_sm, shared_arm_lg, args.force): s for s in targets}
+        futs = {
+            ex.submit(
+                render_one_song, s, wm_specs, trans_db, shared_shadow_sm, shared_arm_sm, shared_arm_lg,
+                args.force, args.aspect, total_songs, show_rank, args.watermark,
+            ): s
+            for s in targets
+        }
         for fut in as_completed(futs):
             s = futs[fut]
             rk, ok, msg = fut.result()
