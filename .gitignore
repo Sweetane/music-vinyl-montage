@@ -8,6 +8,7 @@ __pycache__/
 *.mp3
 *.wav
 *.png
+!assets/*.png
 *.jpg
 *.ass
 *.lrc
